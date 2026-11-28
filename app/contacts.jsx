@@ -9,7 +9,6 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   TouchableOpacity,
   Alert,
@@ -19,8 +18,9 @@ import {
   Platform,
 } from "react-native";
 
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import * as Contacts from "expo-contacts";
+import * as Contacts from "expo-contacts/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";

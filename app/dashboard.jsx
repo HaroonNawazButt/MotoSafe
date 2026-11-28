@@ -10,13 +10,13 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   TouchableOpacity,
   Modal,
   TouchableWithoutFeedback,
   Vibration,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import {
   MaterialCommunityIcons,
@@ -25,16 +25,16 @@ import {
   FontAwesome5,
 } from "@expo/vector-icons";
 
-import AlertBanner from "./dashboard-components/AlertBanner";
-import EmergencySOSModal from "./dashboard-components/EmergencySOSModal";
+import AlertBanner from "../components/dashboard/AlertBanner";
+import EmergencySOSModal from "../components/dashboard/EmergencySOSModal";
 
 // ── Firebase ──────────────────────────────────────────────────
-import { db } from "./firebaseConfig";
+import { db } from "../config/firebaseConfig";
 import { ref, onValue, set } from "firebase/database";
 
 // ── SMS + Storage (NEW) ───────────────────────────────────────
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { sendAccidentSMS } from "./utils/smsHelper";
+import { sendAccidentSMS } from "../utils/smsHelper";
 
 const STORAGE_KEY = "motosafe_emergency_contacts";
 
@@ -354,7 +354,7 @@ export default function Dashboard() {
           >
             <View style={styles.helmetIconBox}>
               <MaterialCommunityIcons
-                name="motorbike-helmet"
+                name="racing-helmet"
                 size={24}
                 color="#2563eb"
               />
@@ -389,6 +389,28 @@ export default function Dashboard() {
           accidentStatus={accidentStatus}
           onDismissDrowsiness={dismissDrowsiness}
         />
+
+                {/* Voice assistant (helmet simulator) */}
+          <View style={{ paddingHorizontal: 20, paddingTop: 16 }}>
+          <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push("/voice-lab")}
+          style={{
+            flexDirection: "row", alignItems: "center", gap: 14,
+            backgroundColor: "#fff", borderRadius: 16, padding: 16,
+          }}
+          >
+          <View style={{ width: 50, height: 50, borderRadius: 14, backgroundColor: "#2563eb", alignItems: "center", justifyContent: "center" }}>
+            <Feather name="mic" size={22} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Voice assistant</Text>
+            <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4 }}>Helmet simulator · ask anything hands-free</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
+          </TouchableOpacity>
+          </View>
+
 
         {/* Ride session */}
         <View style={styles.section}>
