@@ -15,7 +15,6 @@ import {
   TouchableOpacity,
   Alert,
   Modal,
-  TouchableWithoutFeedback,
   Vibration,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -123,7 +122,6 @@ const STATUSES = [
 export default function Dashboard() {
   const router = useRouter();
 
-  const [menuVisible, setMenuVisible] = useState(false);
   const [sosVisible, setSosVisible] = useState(false);
   const [helmetConnected, setHelmetConnected] = useState(false);
   const [helmetBattery, setHelmetBattery] = useState(null);
@@ -691,40 +689,6 @@ export default function Dashboard() {
   // ─────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={styles.container}>
-      {/* Dropdown menu */}
-      <Modal
-        transparent
-        visible={menuVisible}
-        animationType="fade"
-        onRequestClose={() => setMenuVisible(false)}
-      >
-        <TouchableWithoutFeedback onPress={() => setMenuVisible(false)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.dropdownBox}>
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => {
-                  setMenuVisible(false);
-                  router.push("/");
-                }}
-              >
-                <Feather name="log-out" size={18} color="#ef4444" />
-                <Text style={[styles.menuItemText, { color: "#ef4444" }]}>
-                  Logout
-                </Text>
-              </TouchableOpacity>
-              <View style={styles.menuDivider} />
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => setMenuVisible(false)}
-              >
-                <Feather name="x" size={18} color="#4b5563" />
-                <Text style={styles.menuItemText}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </TouchableWithoutFeedback>
-      </Modal>
       {/* Accident Alert Modal */}
       <Modal
         transparent
@@ -804,10 +768,12 @@ export default function Dashboard() {
               <Text style={styles.headerTitle}>Moto Safe Dashboard</Text>
             </View>
             <TouchableOpacity
-              style={styles.menuButton}
-              onPress={() => setMenuVisible(true)}
+              style={styles.settingsButton}
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              onPress={() => router.push("/settings-page")}
             >
-              <Feather name="more-vertical" size={20} color="#fff" />
+              <Feather name="settings" size={21} color="#fff" />
             </TouchableOpacity>
           </View>
           <TouchableOpacity
@@ -1195,6 +1161,13 @@ export default function Dashboard() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.navItem}
+          onPress={() => router.push("/voice-assistant")}
+        >
+          <Feather name="mic" size={24} color="#6b7280" />
+          <Text style={styles.navText}>Assistant</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => router.push("/navigation-page")}
         >
           <Ionicons name="navigate" size={24} color="#6b7280" />
@@ -1214,13 +1187,6 @@ export default function Dashboard() {
           <Feather name="users" size={24} color="#6b7280" />
           <Text style={styles.navText}>Contacts</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/settings-page")}
-        >
-          <Feather name="settings" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Settings</Text>
-        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -1229,30 +1195,6 @@ export default function Dashboard() {
 // Styles — identical to original + smsSentBanner added
 // ─────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.05)" },
-  dropdownBox: {
-    position: "absolute",
-    top: 60,
-    right: 20,
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    width: 150,
-    paddingVertical: 4,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    gap: 10,
-  },
-  menuItemText: { fontSize: 14, fontWeight: "600", color: "#374151" },
-  menuDivider: { height: 1, backgroundColor: "#f3f4f6" },
   container: { flex: 1, backgroundColor: "#f9fafb" },
   header: {
     backgroundColor: "#2563eb",
@@ -1274,10 +1216,10 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   headerTitle: { color: "#fff", fontSize: 24, fontWeight: "700" },
-  menuButton: {
+  settingsButton: {
     backgroundColor: "rgba(255,255,255,0.2)",
-    padding: 8,
-    borderRadius: 10,
+    padding: 10,
+    borderRadius: 12,
   },
   connectionCard: {
     flexDirection: "row",
