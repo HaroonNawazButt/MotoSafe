@@ -20,7 +20,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useRouter } from "expo-router";
-import * as Contacts from "expo-contacts";
+import * as Contacts from 'expo-contacts/legacy';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -124,9 +124,8 @@ export default function ContactsPage() {
 
       // Get all contacts
       const { data } = await Contacts.getContactsAsync({
-        fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
-      });
-
+  fields: [Contacts.Fields.PhoneNumbers],
+});
       if (data.length === 0) {
         Alert.alert("No contacts", "No contacts found on your device.");
         return;

@@ -12,6 +12,8 @@ module.exports = ({ config }) => {
 
     plugins: [
       ...(config.plugins || []),
+      "expo-audio",
+      "expo-asset",
 
       [
         "react-native-maps",
