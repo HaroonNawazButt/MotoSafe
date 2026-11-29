@@ -1215,53 +1215,97 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     color: "#111827",
   },
-  rideCard: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 6,
-  },
-  rideLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
-  rideStatusDot: { width: 10, height: 10, borderRadius: 5 },
-  rideCardTitle: { fontSize: 15, fontWeight: "700", color: "#111827" },
-  rideCardSub: { fontSize: 12, color: "#6b7280", marginTop: 3 },
-  rideToggleBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#2563eb",
-    paddingVertical: 7,
-    paddingHorizontal: 13,
-    borderRadius: 8,
-    gap: 6,
-  },
-  rideToggleBtnStop: { backgroundColor: "#ef4444" },
-  rideToggleText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
-    gap: 14,
-  },
-  cardIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: "#111827" },
-  cardSubtitle: {
-    fontSize: 13,
-    color: "#6b7280",
-    marginTop: 4,
-    marginBottom: 6,
-  },
+ rideCard: {
+  backgroundColor: "#fff",
+  borderRadius: 16,
+  paddingVertical: 16,
+  paddingHorizontal: 14,
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 10,
+},
+
+rideLeft: {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 10,
+  flex: 1,
+  minWidth: 0,
+},
+
+rideStatusDot: {
+  width: 10,
+  height: 10,
+  borderRadius: 5,
+  flexShrink: 0,
+},
+
+rideCardTitle: {
+  fontSize: 15,
+  fontWeight: "700",
+  color: "#111827",
+},
+
+rideCardSub: {
+  fontSize: 12,
+  color: "#6b7280",
+  marginTop: 3,
+},
+
+rideToggleBtn: {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: "#2563eb",
+  paddingVertical: 9,
+  paddingHorizontal: 14,
+  borderRadius: 9,
+  gap: 6,
+  flexShrink: 0,
+},
+
+rideToggleBtnStop: {
+  backgroundColor: "#ef4444",
+},
+
+rideToggleText: {
+  color: "#fff",
+  fontWeight: "700",
+  fontSize: 13,
+},
+
+card: {
+  flexDirection: "row",
+  alignItems: "center",
+  backgroundColor: "#fff",
+  borderRadius: 16,
+  padding: 16,
+  marginBottom: 14,
+  gap: 14,
+},
+
+cardIcon: {
+  width: 48,
+  height: 48,
+  borderRadius: 14,
+  justifyContent: "center",
+  alignItems: "center",
+  flexShrink: 0,
+},
+
+cardTitle: {
+  fontSize: 15,
+  fontWeight: "700",
+  color: "#111827",
+},
+
+cardSubtitle: {
+  fontSize: 13,
+  color: "#6b7280",
+  marginTop: 4,
+  marginBottom: 6,
+},
   alertMessage: {
     fontSize: 12,
     fontWeight: "600",
