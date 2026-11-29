@@ -24,6 +24,7 @@ import * as Contacts from 'expo-contacts/legacy';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import BottomNav from "../components/BottomNav";
 
 const STORAGE_KEY = "motosafe_emergency_contacts";
 
@@ -378,7 +379,15 @@ export default function ContactsPage() {
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View style={styles.headerLeft}>
-            <TouchableOpacity onPress={() => router.back()}>
+           <TouchableOpacity
+  onPress={() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard");
+    }
+  }}
+>
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Emergency Contacts</Text>
@@ -691,45 +700,7 @@ export default function ContactsPage() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* ── Bottom Nav ───────────────────────────────────── */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/dashboard")}
-        >
-          <MaterialCommunityIcons
-            name="view-dashboard"
-            size={24}
-            color="#6b7280"
-          />
-          <Text style={styles.navText}>Dashboard</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/navigation-page")}
-        >
-          <Ionicons name="navigate" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Navigation</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/history")}
-        >
-          <Feather name="activity" size={24} color="#6b7280" />
-          <Text style={styles.navText}>History</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.navItem}>
-          <Feather name="users" size={24} color="#2563eb" />
-          <Text style={styles.activeNavText}>Contacts</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/settings-page")}
-        >
-          <Feather name="settings" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Settings</Text>
-        </TouchableOpacity>
-      </View>
+      <BottomNav active="contacts" />
     </SafeAreaView>
   );
 }
@@ -956,28 +927,7 @@ const styles = StyleSheet.create({
   pickerPhone: { fontSize: 13, color: "#6b7280", marginTop: 2 },
 
   // Bottom nav
-  bottomNav: {
-    position: "absolute",
-    bottom: 18,
-    left: 0,
-    right: 0,
-    backgroundColor: "#fff",
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  navItem: { alignItems: "center" },
-  activeNavText: {
-    color: "#2563eb",
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-  navText: { color: "#6b7280", fontSize: 11, marginTop: 4 },
-
-  // Modals
+// Modals
   modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",

@@ -154,7 +154,15 @@ export default function SettingsPage() {
         {/* ── Header ── */}
         <View style={styles.header}>
           <View style={styles.headerTop}>
-            <TouchableOpacity onPress={() => router.back()}>
+            <TouchableOpacity
+  onPress={() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard");
+    }
+  }}
+>
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Settings</Text>
@@ -231,45 +239,7 @@ export default function SettingsPage() {
         </View>
       </ScrollView>
 
-      {/* ── Bottom Navigation ── */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/dashboard")}
-        >
-          <MaterialCommunityIcons name="view-dashboard" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Dashboard</Text>
-        </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/navigation-page")}
-        >
-          <Ionicons name="navigate" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Navigation</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/history")}
-        >
-          <Feather name="activity" size={24} color="#6b7280" />
-          <Text style={styles.navText}>History</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/contacts")}
-        >
-          <Feather name="users" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Contacts</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem}>
-          <Feather name="settings" size={24} color="#2563eb" />
-          <Text style={styles.activeNavText}>Settings</Text>
-        </TouchableOpacity>
-      </View>
 
       {/* ════════════ Modals ════════════ */}
       <ProfileEditModal
@@ -443,29 +413,5 @@ const styles = StyleSheet.create({
     color: "#ef4444",
     fontWeight: "700",
     fontSize: 15,
-  },
-  bottomNav: {
-    position: "absolute",
-    bottom: 18,
-    left: 0,
-    right: 0,
-    backgroundColor: "#fff",
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  navItem: { alignItems: "center" },
-  navText: {
-    color: "#6b7280",
-    fontSize: 11,
-    marginTop: 4,
-  },
-  activeNavText: {
-    color: "#2563eb",
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 4,
   },
 });

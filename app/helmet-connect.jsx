@@ -175,9 +175,15 @@ export default function HelmetConnectPage() {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerRow}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-            >
+           <TouchableOpacity
+  onPress={() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard");
+    }
+  }}
+>
               <Ionicons
                 name="arrow-back"
                 size={24}

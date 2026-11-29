@@ -42,9 +42,14 @@ export default function SignupPage() {
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
+  onPress={() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard");
+    }
+  }}
+>
             <Ionicons name="arrow-back" size={22} color="#111827" />
           </TouchableOpacity>
         </View>

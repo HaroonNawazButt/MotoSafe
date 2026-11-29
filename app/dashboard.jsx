@@ -60,6 +60,7 @@ import {
   HELMET_COMMAND,
 } from "../services/helmet/helmetProtocol";
 
+import BottomNav from "../components/BottomNav";
 console.log(
   "[MotoSafe NATIVE] NativeSMS available:",
   !!NativeModules.NativeSMS
@@ -1149,45 +1150,7 @@ export default function Dashboard() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-      {/* Bottom nav */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem}>
-          <MaterialCommunityIcons
-            name="view-dashboard"
-            size={24}
-            color="#2563eb"
-          />
-          <Text style={styles.activeNavText}>Dashboard</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/voice-assistant")}
-        >
-          <Feather name="mic" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Assistant</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/navigation-page")}
-        >
-          <Ionicons name="navigate" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Navigation</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/history")}
-        >
-          <Feather name="activity" size={24} color="#6b7280" />
-          <Text style={styles.navText}>History</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => router.push("/contacts")}
-        >
-          <Feather name="users" size={24} color="#6b7280" />
-          <Text style={styles.navText}>Contacts</Text>
-        </TouchableOpacity>
-      </View>
+      <BottomNav active="dashboard" />
     </SafeAreaView>
   );
 }
@@ -1346,27 +1309,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sosText: { color: "#fff", fontSize: 16, fontWeight: "700" },
-  bottomNav: {
-    position: "absolute",
-    bottom: 18,
-    left: 0,
-    right: 0,
-    backgroundColor: "#fff",
-    flexDirection: "row",
-    justifyContent: "space-around",
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  navItem: { alignItems: "center" },
-  activeNavText: {
-    color: "#2563eb",
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-  navText: { color: "#6b7280", fontSize: 11, marginTop: 4 },
-  accidentOverlay: {
+accidentOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.75)",
     justifyContent: "center",

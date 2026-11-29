@@ -38,6 +38,7 @@ import { calculateRouteProgress } from "../utils/routeProgress.mjs";
 import { evaluateGpsReliability } from "../utils/gpsReliability.mjs";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import BottomNav from "../components/BottomNav";
 
 // ─────────────────────────────────────────────────────────────
 
@@ -1174,119 +1175,7 @@ export default function NavigationPage() {
           </View>
         )}
 
-      {/* Bottom Nav */}
-
-      <View style={styles.bottomNav}>
-
-        {[
-
-          {
-
-            icon: "view-dashboard",
-
-            lib: "mci",
-
-            label: "Dashboard",
-
-            route: "/dashboard",
-
-          },
-
-          {
-
-            icon: "navigate",
-
-            lib: "ion",
-
-            label: "Navigation",
-
-            active: true,
-
-          },
-
-          {
-
-            icon: "activity",
-
-            lib: "feather",
-
-            label: "History",
-
-            route: "/history",
-
-          },
-
-          {
-
-            icon: "users",
-
-            lib: "feather",
-
-            label: "Contacts",
-
-            route: "/contacts",
-
-          },
-
-          {
-
-            icon: "settings",
-
-            lib: "feather",
-
-            label: "Settings",
-
-            route: "/settings-page",
-
-          },
-
-        ].map((item) => {
-
-          const ic = item.active ? "#2563eb" : "#94a3b8";
-
-          const IconEl =
-
-            item.lib === "mci" ? (
-
-              <MaterialCommunityIcons name={item.icon} size={24} color={ic} />
-
-            ) : item.lib === "ion" ? (
-
-              <Ionicons name={item.icon} size={24} color={ic} />
-
-            ) : (
-
-              <Feather name={item.icon} size={24} color={ic} />
-
-            );
-
-          return (
-
-            <TouchableOpacity
-
-              key={item.label}
-
-              style={styles.navItem}
-
-              onPress={() => item.route && router.push(item.route)}
-
-            >
-
-              {IconEl}
-
-              <Text style={item.active ? styles.activeNavText : styles.navText}>
-
-                {item.label}
-
-              </Text>
-
-            </TouchableOpacity>
-
-          );
-
-        })}
-
-      </View>
+      <BottomNav active="navigation" />
 
       {/* Voice Modal */}
 
@@ -1776,63 +1665,7 @@ const styles = StyleSheet.create({
 
   },
 
-  bottomNav: {
-
-    position: "absolute",
-
-    bottom: 18,
-
-    left: 0,
-
-    right: 0,
-
-    backgroundColor: "#fff",
-
-    flexDirection: "row",
-
-    justifyContent: "space-around",
-
-    paddingVertical: 10,
-
-    borderTopWidth: 1,
-
-    borderColor: "#e5e7eb",
-
-  },
-
-  navItem: {
-
-    alignItems: "center",
-
-    paddingTop: 4,
-
-  },
-
-  activeNavText: {
-
-    color: "#2563eb",
-
-    fontSize: 11,
-
-    fontWeight: "800",
-
-    marginTop: 5,
-
-  },
-
-  navText: {
-
-    color: "#94a3b8",
-
-    fontSize: 11,
-
-    fontWeight: "600",
-
-    marginTop: 5,
-
-  },
-
-  voiceOverlay: {
+voiceOverlay: {
 
     flex: 1,
 

@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -15,6 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import BottomNav from "../components/BottomNav";
 import { Feather, Ionicons } from "@expo/vector-icons";
 
 import { usePhoneIO } from "../voice/phoneIO";
@@ -54,6 +56,26 @@ export default function VoiceAssistantScreen() {
   const [serverStatus, setServerStatus] = useState("Checking server…");
   const [checkingServer, setCheckingServer] = useState(false);
   const scrollRef = useRef(null);
+
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+ useEffect(() => {
+  const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+  const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+  const showSubscription = Keyboard.addListener(showEvent, () => {
+    setKeyboardVisible(true);
+  });
+
+  const hideSubscription = Keyboard.addListener(hideEvent, () => {
+    setKeyboardVisible(false);
+  });
+
+  return () => {
+    showSubscription.remove();
+    hideSubscription.remove();
+  };
+}, []);
 
   useEffect(() => {
     let active = true;
@@ -116,14 +138,21 @@ export default function VoiceAssistantScreen() {
   const isBusy = ["beeping", "listening", "thinking", "speaking"].includes(assistant.state);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
-      >
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
+     <KeyboardAvoidingView
+  style={styles.flex}
+  behavior={Platform.OS === "ios" ? "padding" : "height"}
+  keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
+>
         <View style={styles.header}>
-          <TouchableOpacity style={styles.headerIcon} onPress={() => router.back()} accessibilityLabel="Go back">
+    
+          <TouchableOpacity style={styles.headerIcon} onPress={() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard");
+    }
+  }} accessibilityLabel="Go back">
             <Feather name="arrow-left" size={22} color="#111827" />
           </TouchableOpacity>
           <View style={styles.headerTitleWrap}>
@@ -226,7 +255,10 @@ export default function VoiceAssistantScreen() {
           )}
         </ScrollView>
 
-        <View style={styles.composerArea}>
+       <View style={[
+  styles.composerArea,
+  keyboardVisible && styles.composerAreaKeyboard
+]}>
           <View style={styles.composerRow}>
             <TextInput
               value={draft}
@@ -268,6 +300,7 @@ export default function VoiceAssistantScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      {!keyboardVisible && <BottomNav active="assistant" />}
     </SafeAreaView>
   );
 }
@@ -298,7 +331,7 @@ const styles = StyleSheet.create({
   cancelButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: "#fee2e2" },
   cancelButtonText: { color: "#b91c1c", fontWeight: "700", fontSize: 12 },
   messages: { flex: 1 },
-  messagesContent: { padding: 16, paddingBottom: 24, flexGrow: 1 },
+  messagesContent: { padding: 16, paddingBottom: 16, flexGrow: 1 },
   welcomeCard: { flex: 1, minHeight: 300, alignItems: "center", justifyContent: "center", padding: 22 },
   welcomeIcon: { width: 64, height: 64, borderRadius: 22, backgroundColor: "#dbeafe", alignItems: "center", justifyContent: "center", marginBottom: 16 },
   welcomeTitle: { fontSize: 21, fontWeight: "800", color: "#111827", marginBottom: 8 },
@@ -313,7 +346,15 @@ const styles = StyleSheet.create({
   userMessageText: { color: "#fff" },
   errorMessageText: { color: "#b91c1c" },
   messageMeta: { color: "#9ca3af", fontSize: 10, marginTop: 5 },
-  composerArea: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Platform.OS === "android" ? 10 : 8, backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#e5e7eb" },
+composerArea: {
+  paddingHorizontal: 14,
+  paddingTop: 10,
+  paddingBottom: Platform.OS === "android" ? 78 : 76,
+  backgroundColor: "#fff",
+  borderTopWidth: 1,
+  borderTopColor: "#e5e7eb"
+},
+  composerAreaKeyboard: { paddingBottom: 4 },
   composerRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   messageInput: { flex: 1, minHeight: 46, maxHeight: 100, borderRadius: 14, borderWidth: 1, borderColor: "#d1d5db", paddingHorizontal: 13, paddingVertical: 10, color: "#111827", backgroundColor: "#f9fafb" },
   sendButton: { width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#2563eb" },
