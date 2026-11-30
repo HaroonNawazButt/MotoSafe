@@ -344,6 +344,12 @@ export default function NavigationPage() {
 
   const [destination, setDestination] = useState("");
 
+  const [searchResults, setSearchResults] = useState([]);
+
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  const [searchError, setSearchError] = useState("");
+
   const [navigationStatus, setNavigationStatus] = useState("idle");
 
   const [routeData, setRouteData] = useState(null);
@@ -669,6 +675,146 @@ export default function NavigationPage() {
 
   }, []);
 
+  const handleDestinationSearch = async () => {
+    const query = destination.trim();
+
+    if (searchLoading) return;
+
+    // Check 1: Empty input
+    if (!query) {
+      setSearchResults([]);
+      setSearchError("Wrong Input: Please enter a destination.");
+      return;
+    }
+
+    // Check 2: Invalid or excessively short input
+    if (
+      query.length < 2 ||
+      query.length > 120 ||
+      !/[\p{L}\p{N}]/u.test(query)
+    ) {
+      setSearchResults([]);
+      setSearchError("Wrong Input: Enter a valid place name or address.");
+      return;
+    }
+
+    setSearchLoading(true);
+    setSearchError("");
+    setSearchResults([]);
+
+    try {
+      const params = [
+        `q=${encodeURIComponent(query)}`,
+        "limit=5",
+        "lang=en",
+      ];
+
+      const latitude = currentLocation?.coords?.latitude;
+      const longitude = currentLocation?.coords?.longitude;
+
+      if (
+        Number.isFinite(latitude) &&
+        Number.isFinite(longitude)
+      ) {
+        params.push(`lat=${latitude}`);
+        params.push(`lon=${longitude}`);
+      }
+
+      const response = await fetch(
+        `https://photon.komoot.io/api/?${params.join("&")}`
+      );
+
+      if (!response.ok) {
+        throw new Error(`Search failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      const validResults = (data.features || [])
+        .map((feature) => {
+          const coordinates = feature.geometry?.coordinates;
+          const properties = feature.properties || {};
+
+          const longitude = coordinates?.[0];
+          const latitude = coordinates?.[1];
+
+          if (
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude)
+          ) {
+            return null;
+          }
+
+          const label =
+            properties.name ||
+            properties.street ||
+            properties.city ||
+            properties.state ||
+            "Unnamed location";
+
+          const subtitle = [
+            properties.city,
+            properties.state,
+            properties.country,
+          ]
+            .filter(Boolean)
+            .filter((value, index, array) =>
+              array.indexOf(value) === index
+            )
+            .join(", ");
+
+          return {
+            latitude,
+            longitude,
+            label,
+            subtitle,
+          };
+        })
+        .filter(Boolean);
+
+      if (validResults.length === 0) {
+        setSearchError(
+          "Wrong Input: No matching destination found. Check the spelling or try another location."
+        );
+        return;
+      }
+
+      setSearchResults(validResults);
+    } catch (error) {
+      console.error("[MotoSafe Destination Search]", error);
+
+      setSearchError(
+        "Could not search destinations. Check your internet connection."
+      );
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleSearchResultSelect = (result, index) => {
+    const searchName = destination.trim();
+
+    handleDestinationSelect({
+      latitude: result.latitude,
+      longitude: result.longitude,
+    });
+
+    setDestination(result.label || searchName);
+    setSearchResults([]);
+    setSearchError("");
+
+    mapRef.current?.animateToRegion(
+      {
+        latitude: result.latitude,
+        longitude: result.longitude,
+        latitudeDelta: 0.012,
+        longitudeDelta: 0.012,
+      },
+      500
+    );
+  };
+
+
   const handleDestinationSelect = (coordinate) => {
     previousProgressRef.current = null;
     setStableRouteProgress(null);
@@ -853,30 +999,36 @@ export default function NavigationPage() {
 
         <View style={styles.searchBar}>
 
-          <View style={styles.searchIconBox}>
-
-            <Feather name="search" size={17} color="#2563eb" />
-
-          </View>
+          <TouchableOpacity
+            style={styles.searchIconBox}
+            onPress={handleDestinationSearch}
+            disabled={searchLoading}
+            accessibilityLabel="Search destination"
+          >
+            <Feather
+              name="search"
+              size={17}
+              color="#2563eb"
+            />
+          </TouchableOpacity>
 
           <TextInput
-
             placeholder="Where to?"
-
             placeholderTextColor="#9ca3af"
-
             value={destination}
-
             onChangeText={(text) => {
               setDestination(text);
               setSelectedDestination(null);
               setRouteData(null);
               setRouteError("");
+              setSearchError("");
+              setSearchResults([]);
               setNavigationStatus("idle");
             }}
-
+            onSubmitEditing={handleDestinationSearch}
+            returnKeyType="search"
+            autoCorrect={false}
             style={styles.searchInput}
-
           />
 
           <TouchableOpacity
@@ -892,6 +1044,61 @@ export default function NavigationPage() {
           </TouchableOpacity>
 
         </View>
+
+
+        {(searchLoading ||
+          searchError !== "" ||
+          searchResults.length > 0) && (
+            <View style={styles.searchResultsPanel}>
+              {searchLoading && (
+                <Text style={styles.searchStatusText}>
+                  Searching destinations...
+                </Text>
+              )}
+
+              {!searchLoading && searchError !== "" && (
+                <Text style={styles.searchErrorText}>
+                  {searchError}
+                </Text>
+              )}
+
+              {!searchLoading &&
+                searchResults.map((result, index) => (
+                  <TouchableOpacity
+                    key={`${result.latitude}-${result.longitude}-${index}`}
+                    style={styles.searchResultItem}
+                    onPress={() =>
+                      handleSearchResultSelect(result, index)
+                    }
+                  >
+                    <Feather
+                      name="map-pin"
+                      size={17}
+                      color="#2563eb"
+                    />
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.searchResultTitle}>
+                        {result.label}
+                      </Text>
+
+                      <Text style={styles.searchResultCoordinates}>
+                        {result.subtitle ||
+                          `${result.latitude.toFixed(5)}, ${result.longitude.toFixed(5)}`}
+                      </Text>
+                    </View>
+
+                    <Feather
+                      name="chevron-right"
+                      size={18}
+                      color="#64748b"
+                    />
+                  </TouchableOpacity>
+                ))}
+            </View>
+          )}
+
+
         {/* Floating Upcoming Direction Banner */}
         {navigationStatus === "navigating" && upcomingTurn && (
           <View style={styles.floatingDirectionBanner}>
@@ -943,7 +1150,7 @@ export default function NavigationPage() {
             </Text>
 
             <Text style={styles.destinationHint}>
-              Route calculation will be available after API integration.
+              Tap Calculate Route to preview directions.
             </Text>
             <TouchableOpacity
               onPress={handleCalculateRoute}
@@ -1936,5 +2143,48 @@ const styles = StyleSheet.create({
   clearDestinationButton: {
     padding: 8,
     marginLeft: 10,
+  },
+  searchResultsPanel: {
+    backgroundColor: "#ffffff",
+    borderRadius: 15,
+    paddingVertical: 5,
+    marginTop: 2,
+    elevation: 8,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+
+  searchResultItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9",
+  },
+
+  searchResultTitle: {
+    color: "#111827",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  searchResultCoordinates: {
+    color: "#64748b",
+    fontSize: 12,
+    marginTop: 4,
+  },
+
+  searchStatusText: {
+    color: "#64748b",
+    padding: 15,
+    fontSize: 14,
+  },
+
+  searchErrorText: {
+    color: "#dc2626",
+    padding: 15,
+    fontSize: 13,
   },
 });

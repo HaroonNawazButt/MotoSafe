@@ -20,7 +20,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useRouter } from "expo-router";
-import * as Contacts from "expo-contacts";
+import {
+  Contact,
+  ContactField,
+  requestPermissionsAsync,
+} from "expo-contacts";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -108,39 +112,61 @@ export default function ContactsPage() {
   };
 
   // ── Pick from phone book ──────────────────────────────────
+
   const pickFromPhoneBook = async () => {
     try {
-      // Request permission
-      const { status } = await Contacts.requestPermissionsAsync();
+      // Step 1: Request access to phone contacts
+      const { status } = await requestPermissionsAsync();
 
       if (status !== "granted") {
         Alert.alert(
           "Permission Required",
-          "Please allow contacts access to pick from your phone book.",
-          [{ text: "OK" }],
+          "Please allow contacts access to pick from your phone book."
         );
         return;
       }
 
-      // Get all contacts
-      const { data } = await Contacts.getContactsAsync({
-        fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
-      });
+      // Step 2: Use the new Expo Contacts API
+      const data = await Contact.getAllDetails([
+        ContactField.FULL_NAME,
+        ContactField.PHONES,
+      ]);
 
-      if (data.length === 0) {
-        Alert.alert("No contacts", "No contacts found on your device.");
+      // Step 3: Convert to the format expected by
+      // the existing MotoSafe contact picker
+      const withPhone = data
+        .filter(
+          (contact) =>
+            contact.phones &&
+            contact.phones.length > 0
+        )
+        .map((contact) => ({
+          id: contact.id,
+          name: contact.fullName || "Unknown",
+          phoneNumbers: contact.phones.map((phone) => ({
+            number: phone.number,
+          })),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      if (withPhone.length === 0) {
+        Alert.alert(
+          "No Contacts",
+          "No contacts with phone numbers were found."
+        );
         return;
       }
 
-      // Filter contacts that have phone numbers
-      const withPhone = data
-        .filter((c) => c.phoneNumbers && c.phoneNumbers.length > 0)
-        .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-
-      // Show picker
+      // Step 4: Open the existing contact picker
       showContactPicker(withPhone);
+
     } catch (error) {
-      Alert.alert("Error", "Could not access contacts: " + error.message);
+      console.error("Phone book error:", error);
+
+      Alert.alert(
+        "Error",
+        "Could not access contacts: " + error.message
+      );
     }
   };
 
