@@ -10,18 +10,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const KEY_URL = "motosafe_voice_api_url";
-const KEY_CODE = "motosafe_voice_api_code";
+const KEY_CODE = process.env.EXPO_PUBLIC_VOICE_ACCESS_CODE || "";
+
 
 
 const DEFAULT_URL = process.env.EXPO_PUBLIC_VOICE_API_URL || "https://motosafe-voice-backend.onrender.com";
+// Access code: what you typed in the Voice screen's settings, otherwise EXPO_PUBLIC_VOICE_ACCESS_CODE from .env
+const DEFAULT_CODE = process.env.EXPO_PUBLIC_VOICE_ACCESS_CODE || "moto-7Kq2";
+// Which helmet this phone belongs to — must match DEVICE_ID in the helmet firmware
+export const HELMET_DEVICE_ID = process.env.EXPO_PUBLIC_HELMET_DEVICE_ID || "helmet01";
 const clean = (u) => String(u || "").trim().replace(/\/+$/, "");
 
 export async function getServer() {
   try {
     const [url, code] = await Promise.all([AsyncStorage.getItem(KEY_URL), AsyncStorage.getItem(KEY_CODE)]);
-    return { url: clean(url || DEFAULT_URL), code: code || "" };
+    return { url: clean(url || DEFAULT_URL), code: code || DEFAULT_CODE };
   } catch (_) {
-    return { url: clean(DEFAULT_URL), code: "" };
+    return { url: clean(DEFAULT_URL), code: DEFAULT_CODE };
   }
 }
 
@@ -78,7 +83,7 @@ try { FS = require("expo-file-system/legacy"); } catch (_) {
 
 export async function askVoice({ audio, history, lang, context, signal }) {
   console.log("[voiceApi] uploading recording:", audio.uri);
-  const params = { tz: tz(), history: JSON.stringify(history || []) };
+  const params = { tz: tz(), history: JSON.stringify(history || []), deviceId: HELMET_DEVICE_ID };
   if (lang && lang !== "auto") params.lang = lang;
   if (context) params.context = JSON.stringify(context);
 
@@ -117,7 +122,7 @@ export async function askText({ message, history, context, signal }) {
   const out = await call("/api/chat", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ message, history: history || [], tz: tz(), context: context || undefined }),
+    body: JSON.stringify({ message, history: history || [], tz: tz(), context: context || undefined, deviceId: HELMET_DEVICE_ID }),
     signal,
   });
   return { transcript: message, reply: out.reply, ms: out.ms };

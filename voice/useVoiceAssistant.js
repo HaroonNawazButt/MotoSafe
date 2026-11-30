@@ -133,5 +133,5 @@ export function useVoiceAssistant({ io, api, lang = "auto", getContext }) {
   cancelRef.current = cancelAll;
   useEffect(() => () => { cancelRef.current(); }, []);
 
-  return { state, level, messages, press, cancel: cancelAll, sendText, clear };
+  return { state, level, messages, press, cancel: cancelAll, sendText, clear, addMessage: add };
 }

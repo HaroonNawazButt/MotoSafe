@@ -29,6 +29,7 @@ import {
   health,
   saveServer,
 } from "../voice/voiceApi";
+import { onHelmetConversation } from "../voice/helmetLink";
 
 const STATUS_LABELS = {
   idle: "Ready to help",
@@ -93,6 +94,14 @@ export default function VoiceAssistantScreen() {
       });
     return () => { active = false; };
   }, []);
+
+  // questions asked through the helmet button also appear here (the helmet speaks the answer itself)
+  const addMessageRef = useRef(assistant.addMessage);
+  addMessageRef.current = assistant.addMessage;
+  useEffect(() => onHelmetConversation((ev) => {
+    if (ev.transcript) addMessageRef.current("user", ev.transcript, "🪖 asked on the helmet");
+    if (ev.reply) addMessageRef.current("bot", ev.reply, "spoken in the helmet");
+  }), []);
 
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
