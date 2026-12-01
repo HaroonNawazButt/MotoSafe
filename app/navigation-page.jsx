@@ -15,6 +15,12 @@ import {
   Modal,
 
   Animated,
+
+  ScrollView,
+
+  Keyboard,
+
+  ActivityIndicator,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -39,6 +45,10 @@ import { evaluateGpsReliability } from "../utils/gpsReliability.mjs";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import BottomNav from "../components/BottomNav";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+// Voice navigation from the MotoSafe server (the same one the helmet and the voice assistant use)
+import { onNavState, startNavigation, stopNavigation, beginStreaming, isNavigating } from "../voice/navVoice";
+import { getServer, HELMET_DEVICE_ID } from "../voice/voiceApi";
 
 // ─────────────────────────────────────────────────────────────
 
@@ -200,6 +210,7 @@ function MapBackground({
   selectedDestination,
   onDestinationSelect,
   routeData,
+  serverRoute,
 }) {
 
   if (!currentLocation) {
@@ -271,9 +282,239 @@ function MapBackground({
           strokeWidth={5}
         />
       )}
+      {serverRoute?.points?.length > 1 && (
+        <Polyline
+          coordinates={serverRoute.points.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))}
+          strokeColor="#2563eb"
+          strokeWidth={6}
+        />
+      )}
+      {serverRoute?.points?.length > 1 && (
+        <Marker
+          coordinate={{
+            latitude: serverRoute.points[serverRoute.points.length - 1][0],
+            longitude: serverRoute.points[serverRoute.points.length - 1][1],
+          }}
+          title="Destination"
+          pinColor="#ef4444"
+        />
+      )}
     </MapView>
   );
 }
+// ─────────────────────────────────────────────────────────────
+
+// MotoSafe server helpers (voice navigation)
+
+// ─────────────────────────────────────────────────────────────
+
+async function navApi(path, { method = "GET", body } = {}) {
+  const { url, code } = await getServer();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch(url + path, {
+      method,
+      signal: ctl.signal,
+      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...(code ? { "x-access-code": code } : {}),
+      },
+    });
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// say the next direction again (in the helmet, or on the phone if the helmet is off)
+async function repeatDirection(text) {
+  if (!text) return;
+  try {
+    await navApi("/api/helmet/say", {
+      method: "POST",
+      body: { deviceId: HELMET_DEVICE_ID, text, urgent: true },
+    });
+  } catch (_) {}
+}
+
+const turnIcon = (kind = "", text = "") => {
+  const k = `${kind} ${text}`.toLowerCase();
+  if (/arriv/.test(k)) return "flag";
+  if (/uturn|u-turn/.test(k)) return "rotate-ccw";
+  if (/roundabout/.test(k)) return "refresh-cw";
+  if (/left/.test(k)) return "corner-up-left";
+  if (/right/.test(k)) return "corner-up-right";
+  return "arrow-up";
+};
+
+const QUICK_PLACES = ["LUMS", "FAST NUCES", "Mall Road", "Liberty Market", "Emporium Mall"];
+const MAP_MODE_KEY = "motosafe_map_mode";
+
+// ─────────────────────────────────────────────────────────────
+
+// Simple Map (no Google key needed): draws the route, you and the destination
+
+// ─────────────────────────────────────────────────────────────
+
+function RouteSketch({ points, rider, zoom = 1, topInset = 190, bottomInset = 300 }) {
+  const [size, setSize] = useState(null);
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1600, useNativeDriver: true })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const view = useMemo(() => {
+    if (!size) return null;
+    const route = Array.isArray(points) ? points.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])) : [];
+    const all = route.length ? [...route] : [];
+    if (rider) all.push([rider.lat, rider.lon]);
+    if (!all.length) return null;
+
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (const [la, lo] of all) {
+      minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la);
+      minLon = Math.min(minLon, lo); maxLon = Math.max(maxLon, lo);
+    }
+    const kx = Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180);
+    const spanX = Math.max((maxLon - minLon) * kx, 0.006);
+    const spanY = Math.max(maxLat - minLat, 0.006);
+    const availW = size.w - 60;
+    const availH = Math.max(size.h - topInset - bottomInset, 120);
+    const scale = Math.min(availW / spanX, availH / spanY) * zoom;
+
+    // zoomed in → keep the rider in the middle; otherwise show the whole route
+    const follow = zoom > 1 && rider;
+    const cLat = follow ? rider.lat : (minLat + maxLat) / 2;
+    const cLon = follow ? rider.lon : (minLon + maxLon) / 2;
+    const cy = topInset + availH / 2;
+    const project = ([la, lo]) => ({
+      x: size.w / 2 + (lo - cLon) * kx * scale,
+      y: cy - (la - cLat) * scale,
+    });
+
+    // at most ~220 line pieces, so it stays smooth on any phone
+    const step = Math.max(1, Math.ceil(route.length / 220));
+    const pts = route.filter((_, i) => i % step === 0 || i === route.length - 1).map(project);
+    const segs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const off = (v, max) => v < -50 || v > max + 50;
+      if ((off(a.x, size.w) && off(b.x, size.w)) || (off(a.y, size.h) && off(b.y, size.h))) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len < 0.5) continue;
+      segs.push({ a, b, len, angle: Math.atan2(b.y - a.y, b.x - a.x) });
+    }
+    return {
+      segs,
+      start: pts.length ? pts[0] : null,
+      end: pts.length ? pts[pts.length - 1] : null,
+      me: rider ? project([rider.lat, rider.lon]) : null,
+      metresPerPx: 111195 / scale,
+    };
+  }, [size, points, rider, zoom, topInset, bottomInset]);
+
+  const TH = 6;
+  const ring = {
+    transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.6] }) }],
+    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
+  };
+
+  // a scale bar (100 m / 500 m / 1 km …)
+  let scaleBar = null;
+  if (view?.metresPerPx) {
+    const nice = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+    const metres = nice.find((m) => m / view.metresPerPx >= 60) || 10000;
+    scaleBar = { px: metres / view.metresPerPx, label: metres >= 1000 ? `${metres / 1000} km` : `${metres} m` };
+  }
+
+  return (
+    <View
+      style={[StyleSheet.absoluteFill, sketch.bg]}
+      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+      pointerEvents="none"
+    >
+      {/* light grid so it reads as a map */}
+      {size &&
+        Array.from({ length: Math.ceil(size.w / 48) }).map((_, i) => (
+          <View key={`v${i}`} style={[sketch.gridV, { left: i * 48 }]} />
+        ))}
+      {size &&
+        Array.from({ length: Math.ceil(size.h / 48) }).map((_, i) => (
+          <View key={`h${i}`} style={[sketch.gridH, { top: i * 48 }]} />
+        ))}
+
+      {!view && (
+        <View style={sketch.center}>
+          <Text style={sketch.waitText}>Getting your location...</Text>
+        </View>
+      )}
+
+      {view?.segs.map((s, i) => (
+        <View
+          key={i}
+          style={{
+            position: "absolute",
+            left: (s.a.x + s.b.x) / 2 - (s.len + TH) / 2,
+            top: (s.a.y + s.b.y) / 2 - TH / 2,
+            width: s.len + TH,
+            height: TH,
+            borderRadius: TH / 2,
+            backgroundColor: "#2563eb",
+            transform: [{ rotate: `${s.angle}rad` }],
+          }}
+        />
+      ))}
+
+      {view?.start && view.segs.length > 0 && (
+        <View style={[sketch.startDot, { left: view.start.x - 7, top: view.start.y - 7 }]} />
+      )}
+
+      {view?.end && view.segs.length > 0 && (
+        <View style={[sketch.pin, { left: view.end.x - 16, top: view.end.y - 32 }]}>
+          <Ionicons name="location" size={32} color="#ef4444" />
+        </View>
+      )}
+
+      {view?.me && (
+        <View style={[sketch.meWrap, { left: view.me.x - 22, top: view.me.y - 22 }]}>
+          <Animated.View style={[sketch.meRing, ring]} />
+          <View style={sketch.meDot} />
+        </View>
+      )}
+
+      {scaleBar && (
+        <View style={[sketch.scaleWrap, { bottom: bottomInset - 34 }]}>
+          <View style={[sketch.scaleBar, { width: scaleBar.px }]} />
+          <Text style={sketch.scaleText}>{scaleBar.label}  ·  Simple map</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const sketch = StyleSheet.create({
+  bg: { backgroundColor: "#eef3fb", overflow: "hidden" },
+  gridV: { position: "absolute", top: 0, bottom: 0, width: 1, backgroundColor: "rgba(37,99,235,0.06)" },
+  gridH: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: "rgba(37,99,235,0.06)" },
+  center: { ...StyleSheet.absoluteFillObject, justifyContent: "center", alignItems: "center" },
+  waitText: { color: "#64748b", fontWeight: "600" },
+  startDot: { position: "absolute", width: 14, height: 14, borderRadius: 7, backgroundColor: "#16a34a", borderWidth: 3, borderColor: "#fff" },
+  pin: { position: "absolute", width: 32, height: 32, alignItems: "center" },
+  meWrap: { position: "absolute", width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  meRing: { position: "absolute", width: 22, height: 22, borderRadius: 11, backgroundColor: "#2563eb" },
+  meDot: { width: 18, height: 18, borderRadius: 9, backgroundColor: "#2563eb", borderWidth: 3, borderColor: "#fff", elevation: 4 },
+  scaleWrap: { position: "absolute", left: 16 },
+  scaleBar: { height: 4, borderRadius: 2, backgroundColor: "#475569", marginBottom: 3 },
+  scaleText: { fontSize: 10, color: "#475569", fontWeight: "600" },
+});
+
 // ─────────────────────────────────────────────────────────────
 
 // Main Component
@@ -534,6 +775,175 @@ export default function NavigationPage() {
   ]);
 
   const [locationError, setLocationError] = useState(null);
+
+  // ── Voice navigation from the MotoSafe server ──────────────
+  // The server finds the place, plans the route and decides every direction (the same
+  // navigation that "go to LUMS" starts from the helmet or the voice assistant).
+  const [serverNav, setServerNav] = useState({ active: false });
+  const [serverRoute, setServerRoute] = useState(null);
+  const [serverStarting, setServerStarting] = useState(false);
+  const [serverMessage, setServerMessage] = useState("");
+  const startingRef = useRef(false);
+  const serverActiveRef = useRef(false);
+  const routeKeyRef = useRef("");
+
+  // Map: the simple map works without any key. Google map is the fallback (tap the layers button).
+  const [mapMode, setMapMode] = useState("simple");
+  const [sketchZoom, setSketchZoom] = useState(1);
+
+  useEffect(() => {
+    AsyncStorage.getItem(MAP_MODE_KEY)
+      .then((m) => m === "google" && setMapMode("google"))
+      .catch(() => {});
+  }, []);
+
+  const toggleMapMode = () => {
+    const next = mapMode === "google" ? "simple" : "google";
+    setMapMode(next);
+    AsyncStorage.setItem(MAP_MODE_KEY, next).catch(() => {});
+  };
+
+  // updates pushed by the app's GPS sender (about once a second while navigating)
+  useEffect(() => onNavState((st) => {
+    if (!st.active && startingRef.current) return;
+    setServerNav(st);
+  }), []);
+
+  // ask the server too: the navigation may have been started from the helmet,
+  // and while the simulator drives the phone may not be moving
+  useEffect(() => {
+    let alive = true;
+    let timer = null;
+
+    const tick = async () => {
+      try {
+        const st = await navApi(`/api/nav/state?deviceId=${encodeURIComponent(HELMET_DEVICE_ID)}`);
+        if (alive && st && !startingRef.current) {
+          if (st.active) {
+            setServerNav((prev) => ({ ...st, phase: "navigating", kind: st.kind || prev.kind }));
+            if (!isNavigating()) beginStreaming();      // keep sending this phone's GPS
+          } else if (st.active === false) {
+            setServerNav((prev) => (prev.phase === "routing" ? prev : { active: false }));
+          }
+        }
+      } catch (_) {}
+      if (alive) timer = setTimeout(tick, serverActiveRef.current ? 2000 : 4000);
+    };
+
+    tick();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const serverActive = !!serverNav.active;
+  serverActiveRef.current = serverActive;
+
+  // fetch the route line once per destination / reroute
+  useEffect(() => {
+    if (!serverActive) {
+      routeKeyRef.current = "";
+      setServerRoute(null);
+      return;
+    }
+    if (serverNav.phase === "routing") return;
+
+    const key = `${serverNav.destination}|${serverNav.routeVer || 0}`;
+    if (routeKeyRef.current === key) return;
+    routeKeyRef.current = key;
+
+    navApi(`/api/nav/state?deviceId=${encodeURIComponent(HELMET_DEVICE_ID)}&route=1`)
+      .then((st) => {
+        if (st?.route?.points?.length > 1) {
+          setServerRoute(st.route);
+          if (mapRef.current) {
+            mapRef.current.fitToCoordinates(
+              st.route.points.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+              { edgePadding: { top: 200, right: 50, bottom: 300, left: 50 }, animated: true }
+            );
+          }
+        }
+      })
+      .catch(() => {
+        routeKeyRef.current = "";
+      });
+  }, [serverActive, serverNav.destination, serverNav.routeVer, serverNav.phase]);
+
+  const handleServerGo = async (text) => {
+    const query = String(text ?? destination).trim();
+    if (!query || serverStarting) return;
+
+    Keyboard.dismiss();
+    setServerMessage("");
+    setServerStarting(true);
+    startingRef.current = true;
+
+    // a manual (long-press) route is replaced by the voice navigation
+    previousProgressRef.current = null;
+    setStableRouteProgress(null);
+    setSelectedDestination(null);
+    setRouteData(null);
+    setNavigationStatus("idle");
+    setServerNav({ active: true, phase: "routing", destination: query, nextText: "" });
+
+    const voiceLang = /[\u0600-\u06FF]/.test(query) ? "ur" : "en";
+    const r = await startNavigation(query, { voiceLang });
+
+    startingRef.current = false;
+    setServerStarting(false);
+
+    if (!r?.ok) {
+      setServerNav({ active: false });
+      setServerMessage(
+        r?.error === "not-found"
+          ? `Couldn't find "${query}". Try the full name.`
+          : r?.error === "no-gps"
+            ? "Waiting for your GPS location. Try again in a moment."
+            : r?.error === "no-route"
+              ? "No route found to that place."
+              : r?.error || "Could not start navigation."
+      );
+    } else if (r.already) {
+      setServerNav({ active: false });
+      setServerMessage(`You are already at ${r.destination}.`);
+    } else {
+      setDestination(r.destination || query);
+      // show the first direction straight away (don't wait for the next GPS fix)
+      try {
+        const st = await navApi(`/api/nav/state?deviceId=${encodeURIComponent(HELMET_DEVICE_ID)}`);
+        if (st?.active) setServerNav({ ...st, phase: "navigating" });
+      } catch (_) {}
+    }
+  };
+
+  const handleServerStop = async () => {
+    setServerNav({ active: false });
+    setServerRoute(null);
+    setDestination("");
+    await stopNavigation();
+  };
+
+  // where to draw the rider: the server's last position (also follows the web simulator)
+  const riderPos = useMemo(() => {
+    if (serverActive && serverNav.pos && Number.isFinite(serverNav.pos.lat)) {
+      return { lat: serverNav.pos.lat, lon: serverNav.pos.lon };
+    }
+    if (currentLocation?.coords) {
+      return { lat: currentLocation.coords.latitude, lon: currentLocation.coords.longitude };
+    }
+    return null;
+  }, [serverActive, serverNav.pos, currentLocation]);
+
+  const sketchPoints = serverRoute?.points?.length > 1
+    ? serverRoute.points
+    : routeData?.coordinates?.length > 1
+      ? routeData.coordinates.map((c) => [c.latitude, c.longitude])
+      : null;
+
+  const shownSpeed = serverNav.simulating && Number.isFinite(serverNav.pos?.speed)
+    ? serverNav.pos.speed
+    : currentLocation?.coords?.speed;
 
   useEffect(() => {
 
@@ -838,13 +1248,22 @@ export default function NavigationPage() {
 
     <SafeAreaView style={styles.container}>
 
-      <MapBackground
-        currentLocation={currentLocation}
-        mapRef={mapRef}
-        selectedDestination={selectedDestination}
-        onDestinationSelect={handleDestinationSelect}
-        routeData={routeData}
-      />
+      {mapMode === "google" ? (
+        <MapBackground
+          currentLocation={currentLocation}
+          mapRef={mapRef}
+          selectedDestination={selectedDestination}
+          onDestinationSelect={handleDestinationSelect}
+          routeData={routeData}
+          serverRoute={serverRoute}
+        />
+      ) : (
+        <RouteSketch
+          points={sketchPoints}
+          rider={riderPos}
+          zoom={sketchZoom}
+        />
+      )}
 
       {/* Top Overlay */}
 
@@ -878,13 +1297,36 @@ export default function NavigationPage() {
 
             style={styles.searchInput}
 
+            returnKeyType="go"
+
+            onSubmitEditing={() => handleServerGo()}
+
           />
+
+          {destination.trim().length > 0 &&
+            destination !== "Selected location" &&
+            !serverActive && (
+              <TouchableOpacity
+                style={styles.goButton}
+                onPress={() => handleServerGo()}
+                disabled={serverStarting}
+                accessibilityLabel="Start navigation"
+              >
+                {serverStarting ? (
+                  <ActivityIndicator size="small" color="#2563eb" />
+                ) : (
+                  <Feather name="arrow-right" size={18} color="#2563eb" />
+                )}
+              </TouchableOpacity>
+            )}
 
           <TouchableOpacity
 
             style={[styles.voiceButton, voiceOpen && styles.voiceButtonActive]}
 
-            onPress={() => setVoiceOpen(true)}
+            onPress={() => router.push("/voice-assistant")}
+
+            accessibilityLabel="Voice assistant"
 
           >
 
@@ -893,8 +1335,83 @@ export default function NavigationPage() {
           </TouchableOpacity>
 
         </View>
+        {/* Voice navigation: next direction from the server (tap to hear it again) */}
+        {serverActive && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={styles.floatingDirectionBanner}
+            onPress={() => repeatDirection(serverNav.nextText)}
+            accessibilityLabel="Repeat direction"
+          >
+            <View style={styles.floatingDirectionIcon}>
+              {serverNav.phase === "routing" ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <Feather
+                  name={turnIcon(serverNav.kind, serverNav.nextText)}
+                  size={29}
+                  color="#ffffff"
+                />
+              )}
+            </View>
+
+            <View style={{ flex: 1 }}>
+              <Text style={styles.floatingDirectionLabel}>
+                {serverNav.phase === "routing" ? "FINDING THE ROUTE" : "NEXT DIRECTION"}
+              </Text>
+
+              <Text style={styles.floatingDirectionText} numberOfLines={2}>
+                {serverNav.phase === "routing"
+                  ? serverNav.destination
+                  : serverNav.nextText || "Follow the route"}
+              </Text>
+
+              {serverNav.phase !== "routing" && Number.isFinite(serverNav.distToTurnM) && (
+                <Text style={styles.floatingDirectionDistance}>
+                  {`In ${formatDistance(serverNav.distToTurnM)}`}
+                </Text>
+              )}
+            </View>
+
+            {serverNav.phase !== "routing" && (
+              <Feather name="volume-2" size={20} color="#bbf7d0" />
+            )}
+          </TouchableOpacity>
+        )}
+
+        {/* Quick destinations + messages */}
+        {!serverActive && navigationStatus === "idle" && !selectedDestination && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {QUICK_PLACES.map((place) => (
+              <TouchableOpacity
+                key={place}
+                style={styles.chip}
+                onPress={() => {
+                  setDestination(place);
+                  handleServerGo(place);
+                }}
+              >
+                <Feather name="navigation" size={12} color="#2563eb" />
+                <Text style={styles.chipText}>{place}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+
+        {serverMessage ? (
+          <View style={styles.messageBox}>
+            <Feather name="info" size={15} color="#b45309" />
+            <Text style={styles.messageText}>{serverMessage}</Text>
+          </View>
+        ) : null}
+
         {/* Floating Upcoming Direction Banner */}
-        {navigationStatus === "navigating" && upcomingTurn && (
+        {!serverActive && navigationStatus === "navigating" && upcomingTurn && (
           <View style={styles.floatingDirectionBanner}>
             <View style={styles.floatingDirectionIcon}>
               <Feather
@@ -931,7 +1448,7 @@ export default function NavigationPage() {
       </View>
 
       {/* Selected Destination Panel */}
-      {selectedDestination && navigationStatus === "idle" && (
+      {!serverActive && selectedDestination && navigationStatus === "idle" && (
         <View style={styles.destinationPanel}>
           <View style={{ flex: 1 }}>
             <Text style={styles.destinationTitle}>
@@ -990,10 +1507,27 @@ export default function NavigationPage() {
       <View style={styles.mapControls}>
 
         <TouchableOpacity
+          style={styles.controlBtn}
+          onPress={toggleMapMode}
+          accessibilityLabel={mapMode === "google" ? "Use the simple map" : "Use Google map"}
+        >
+          <Feather
+            name={mapMode === "google" ? "map" : "layers"}
+            size={19}
+            color={mapMode === "google" ? "#16a34a" : "#2563eb"}
+          />
+        </TouchableOpacity>
+
+        <View style={styles.controlDivider} />
+
+        <TouchableOpacity
 
           style={styles.controlBtn}
 
-          onPress={refreshLocation}
+          onPress={() => {
+            setSketchZoom(1);
+            refreshLocation();
+          }}
 
         >
 
@@ -1013,7 +1547,11 @@ export default function NavigationPage() {
 
         <TouchableOpacity
           style={styles.controlBtn}
-          onPress={() => handleMapZoom(true)}
+          onPress={() =>
+            mapMode === "google"
+              ? handleMapZoom(true)
+              : setSketchZoom((z) => Math.min(16, z * 2))
+          }
           accessibilityLabel="Zoom in"
         >
           <Feather name="plus" size={20} color="#374151" />
@@ -1021,7 +1559,11 @@ export default function NavigationPage() {
 
         <TouchableOpacity
           style={styles.controlBtn}
-          onPress={() => handleMapZoom(false)}
+          onPress={() =>
+            mapMode === "google"
+              ? handleMapZoom(false)
+              : setSketchZoom((z) => Math.max(1, z / 2))
+          }
           accessibilityLabel="Zoom out"
         >
           <Feather name="minus" size={20} color="#374151" />
@@ -1031,7 +1573,8 @@ export default function NavigationPage() {
 
 
       {/* Route Preview / Navigation Panel */}
-      {routeData &&
+      {!serverActive &&
+        routeData &&
         (navigationStatus === "preview" ||
           navigationStatus === "navigating") && (
           <View style={styles.bottomPanel}>
@@ -1174,6 +1717,67 @@ export default function NavigationPage() {
 
           </View>
         )}
+
+      {/* Voice navigation panel (from the server) */}
+      {serverActive && (
+        <View style={styles.bottomPanel}>
+          <Text style={styles.serverTitle} numberOfLines={1}>
+            {serverNav.phase === "routing"
+              ? "Finding the route..."
+              : `To ${serverNav.destination}`}
+          </Text>
+
+          {serverNav.phase !== "routing" && (
+            <View style={styles.floatingSpeedometer} pointerEvents="none">
+              <Text style={styles.speedometerValue}>
+                {formatGpsSpeed(shownSpeed)}
+              </Text>
+              <Text style={styles.speedometerUnit}>km/h</Text>
+            </View>
+          )}
+
+          <Text style={styles.serverHint}>
+            {serverNav.simulating
+              ? "The web simulator is driving"
+              : "Directions play in the helmet (on the phone if the helmet is off)"}
+          </Text>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Feather name="map-pin" size={17} color="#2563eb" />
+              <Text style={styles.statValue}>
+                {formatDistance(serverNav.remainingM)}
+              </Text>
+              <Text style={styles.statUnit}>Distance left</Text>
+            </View>
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statItem}>
+              <Feather name="clock" size={17} color="#2563eb" />
+              <Text style={styles.statValue}>
+                {formatDuration(serverNav.remainingS)}
+              </Text>
+              <Text style={styles.statUnit}>Time left</Text>
+            </View>
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statItem}>
+              <Ionicons name="navigate" size={17} color="#2563eb" />
+              <Text style={styles.statValue}>
+                {serverNav.arrival || formatArrivalTime(serverNav.remainingS)}
+              </Text>
+              <Text style={styles.statUnit}>Arrival</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity style={styles.endButton} onPress={handleServerStop}>
+            <Feather name="square" size={17} color="#fff" />
+            <Text style={styles.endText}>End Navigation</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <BottomNav active="navigation" />
 
@@ -1769,5 +2373,76 @@ voiceOverlay: {
   clearDestinationButton: {
     padding: 8,
     marginLeft: 10,
+  },
+
+  goButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#eff6ff",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  chipsRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#ffffff",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(37,99,235,0.15)",
+    elevation: 2,
+  },
+
+  chipText: {
+    color: "#1e3a8a",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  messageBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#fffbeb",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: "#fde68a",
+  },
+
+  messageText: {
+    flex: 1,
+    color: "#92400e",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  serverTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#111827",
+    backgroundColor: "rgba(255,255,255,0.92)",
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    overflow: "hidden",
+    maxWidth: "75%",
+  },
+
+  serverHint: {
+    fontSize: 11,
+    color: "#475569",
+    marginBottom: 2,
   },
 });

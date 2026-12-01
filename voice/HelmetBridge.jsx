@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { usePathname } from "expo-router";
 import { useHelmetBridge } from "./helmetLink";
 import { onNavState, stopNavigation } from "./navVoice";
 import { getServer, HELMET_DEVICE_ID } from "./voiceApi";
@@ -25,7 +26,9 @@ export default function HelmetBridge({ showNavCard = true, ...props }) {
   useHelmetBridge(props);
   const [nav, setNav] = useState({ active: false });
   useEffect(() => onNavState(setNav), []);
-  if (!showNavCard || !nav.active) return null;
+  const path = usePathname();
+  // the Navigation page shows its own, bigger direction card
+  if (!showNavCard || !nav.active || /navigation-page/.test(path || "")) return null;
   const mins = nav.remainingS != null ? Math.max(1, Math.round(nav.remainingS / 60)) : null;
   return (
     <View style={styles.wrap} pointerEvents="box-none">
