@@ -10,8 +10,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const KEY_URL = "motosafe_voice_api_url";
-const KEY_CODE = process.env.EXPO_PUBLIC_VOICE_ACCESS_CODE || "";
-
+const KEY_CODE = "motosafe_voice_api_code";
 
 
 const DEFAULT_URL = process.env.EXPO_PUBLIC_VOICE_API_URL || "https://motosafe-voice-backend.onrender.com";

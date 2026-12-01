@@ -6,8 +6,9 @@
 //
 //  1. Every 30 s (and when the app comes back to the foreground) it sends that live data to
 //     the server, so the helmet can answer "what's my phone battery?" / "where am I?".
-//  2. It waits for what the rider asked through the helmet and does the phone part:
-//       "navigate to FAST NUCES" / "FAST NUCES le chalo"  → Google Maps directions (two-wheeler)
+//  2. It waits for what the rider asked through the helmet (or the app) and does the phone part:
+//       "go to LUMS" / "LUMS le chalo"                    → voice navigation: the app sends its GPS, the SERVER
+//                                                           plans the route and the helmet fetches each prompt (navVoice.js)
 //       "call my emergency contact" / "ammi ko call karo" → calls the primary emergency contact
 //       "send my location" / "madad"                      → SMS with a map link to the contacts
 //  3. Screens can listen with onHelmetConversation(fn) (the Voice screen shows the exchange).
@@ -20,9 +21,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SMS from "expo-sms";
 import { getServer, HELMET_DEVICE_ID } from "./voiceApi";
 import { useLiveContext } from "./liveContext";
+import { startNavigation, beginStreaming, endStreaming, resumeIfRunning, sayOnPhone, getNavFix, isNavigating } from "./navVoice";
 
 const CONTACTS_KEY = "motosafe_emergency_contacts";   // same key contacts.jsx / EmergencySOSModal use
 const CONTEXT_EVERY_MS = 30000;
+const CONTEXT_EVERY_NAV_MS = 10000;                   // fresher while navigating ("where am I", "how far")
+
 const POLL_TIMEOUT_MS = 35000;                        // server answers within 25 s
 
 // ── tiny event hub so any screen can show helmet conversations ──
@@ -50,7 +54,7 @@ async function loadContacts() {
   try { return JSON.parse((await AsyncStorage.getItem(CONTACTS_KEY)) || "[]") || []; } catch (_) { return []; }
 }
 
-function openDirections(query) {
+export function openDirections(query) {
   const q = encodeURIComponent(query);
   const nativeUrl = Platform.OS === "android" ? `google.navigation:q=${q}&mode=l` : `comgooglemaps://?daddr=${q}&directionsmode=driving`;
   const webUrl = `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=two-wheeler`;
@@ -65,17 +69,25 @@ export function useHelmetBridge({ onNavigate, onStopNavigation } = {}) {
   // 1) keep the server up to date with the phone's live data
   useEffect(() => {
     let stopped = false, warned = false;
+    let lastPost = 0;
     const post = async () => {
       if (stopped) return;
+      lastPost = Date.now();
       try {
         const context = await liveRef.current();
+        const fix = getNavFix();                      // GPS from the navigation is fresher than liveContext's
+        if (fix) context.loc = { lat: fix.lat, lon: fix.lon };
         await request("/api/context", { method: "POST", body: { deviceId: HELMET_DEVICE_ID, context } });
       } catch (e) {
         if (!warned) { warned = true; console.log("[helmetBridge] context not sent:", e.message); }
       }
     };
     post();
-    const timer = setInterval(post, CONTEXT_EVERY_MS);
+    resumeIfRunning();                                // app reopened during a navigation → keep sending GPS
+    const timer = setInterval(() => {
+      const every = isNavigating() ? CONTEXT_EVERY_NAV_MS : CONTEXT_EVERY_MS;
+      if (Date.now() - lastPost >= every - 500) post();
+    }, CONTEXT_EVERY_NAV_MS);
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") post(); });
     return () => { stopped = true; clearInterval(timer); sub.remove(); };
   }, []);
@@ -109,15 +121,21 @@ export function useHelmetBridge({ onNavigate, onStopNavigation } = {}) {
 
   const handle = async (ev) => {
     if (ev.kind === "conversation") { emit(ev); return; }
+    if (ev.kind === "nav_started") { beginStreaming(); return; }
+    if (ev.kind === "nav_ended") { endStreaming(); return; }
+    if (ev.kind === "say") { sayOnPhone(ev.text); return; }          // the helmet isn't listening
     if (ev.kind !== "action") return;
     const h = handlers.current;
     const contacts = await loadContacts();
     const primary = contacts.find((c) => c.primary) || contacts[0];
     switch (ev.action) {
       case "navigate":
-        if (h.onNavigate) h.onNavigate(ev.query); else openDirections(ev.query);
+        if (h.onNavigate) h.onNavigate(ev.query, ev);
+        else startNavigation(ev.query, { voiceLang: ev.voiceLang || "en" })
+          .then((r) => { if (!r.ok) console.log("[helmetBridge] navigation not started:", r.error); });
         break;
       case "stop_navigation":
+        endStreaming();                                // the server already stopped it and said so
         if (h.onStopNavigation) h.onStopNavigation();
         break;
       case "call_emergency":

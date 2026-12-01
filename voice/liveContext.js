@@ -15,7 +15,7 @@ import * as Location from "expo-location";
 import { ref, onValue } from "firebase/database";
 import { db } from "../config/firebaseConfig";
 
-const LOC_MAX_AGE_MS = 10 * 60 * 1000;   // refresh the GPS fix every 10 minutes
+const LOC_MAX_AGE_MS = 60 * 1000;        // refresh the GPS fix every minute (fresh answers to "where am I?")
 const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 
 export function useLiveContext() {
