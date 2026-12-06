@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -6,15 +6,19 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  Modal,
+  RefreshControl,
+  ActivityIndicator,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter, useFocusEffect } from "expo-router";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import BottomNav from "../components/BottomNav";
+import { loadRides, deleteRide, onRideState } from "../rides/rideTracker";
+import RouteMini from "../rides/RouteMini";
 
-const today = new Date();
 const fmt = (d) =>
   d.toLocaleDateString("en-US", {
     month: "long",
@@ -23,183 +27,44 @@ const fmt = (d) =>
   });
 
 const daysAgo = (n) => {
-  const d = new Date(today);
+  const d = new Date();
   d.setDate(d.getDate() - n);
   return d;
 };
 
-const allRides = [
-  // ── Today ──────────────────────────────────────────
-  {
-    date: today,
-    title: "Ride to FAST University",
-    time: "7:40 AM - 8:22 AM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "15.8 km",
-    duration: "42 min",
-    speed: "45 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
+// ── Saved rides (Firebase users/{uid}/rides) → what the cards show ─────────────
 
-  {
-    date: today,
-    title: "Return home from FAST",
-    time: "5:15 PM - 6:02 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "16.1 km",
-    duration: "47 min",
-    speed: "41 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
+const STATUS_STYLE = {
+  Safe: { statusColor: "#10b981", statusBg: "rgba(16,185,129,0.1)" },
+  Warning: { statusColor: "#f59e0b", statusBg: "rgba(245,158,11,0.1)" },
+  Alert: { statusColor: "#ef4444", statusBg: "rgba(239,68,68,0.1)" },
+};
 
-  // ── Yesterday ──────────────────────────────────────
-  {
-    date: daysAgo(1),
-    title: "Evening grocery shopping",
-    time: "7:10 PM - 7:42 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "8.4 km",
-    duration: "32 min",
-    speed: "34 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
+const clockTime = (ms) =>
+  new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-  // ── This Week ──────────────────────────────────────
-  {
-    date: daysAgo(3),
-    title: "Morning university commute",
-    time: "8:00 AM - 8:46 AM",
-    status: "Warning",
-    statusColor: "#f59e0b",
-    statusBg: "rgba(245,158,11,0.1)",
-    distance: "17.2 km",
-    duration: "46 min",
-    speed: "39 km/h",
-    lane: 1,
-    drowsy: 1,
-    accident: 0,
-  },
+const durationText = (s) => {
+  const min = Math.max(1, Math.round((s || 0) / 60));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h ${min % 60}m`;
+};
 
-  {
-    date: daysAgo(4),
-    title: "Ride back home after classes",
-    time: "4:50 PM - 5:41 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "16.8 km",
-    duration: "51 min",
-    speed: "37 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
-
-  {
-    date: daysAgo(5),
-    title: "Shopping trip to mall",
-    time: "6:15 PM - 7:08 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "19.3 km",
-    duration: "53 min",
-    speed: "40 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
-
-  // ── This Month ────────────────────────────────────
-  {
-    date: daysAgo(9),
-    title: "Visit to hostel",
-    time: "8:40 PM - 9:22 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "11.2 km",
-    duration: "42 min",
-    speed: "33 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
-
-  {
-    date: daysAgo(12),
-    title: "Late night return from FAST",
-    time: "11:05 PM - 11:54 PM",
-    status: "Alert",
-    statusColor: "#ef4444",
-    statusBg: "rgba(239,68,68,0.1)",
-    distance: "18.7 km",
-    duration: "49 min",
-    speed: "36 km/h",
-    lane: 2,
-    drowsy: 3,
-    accident: 1,
-  },
-
-  {
-    date: daysAgo(15),
-    title: "Evening market visit",
-    time: "5:20 PM - 6:01 PM",
-    status: "Warning",
-    statusColor: "#f59e0b",
-    statusBg: "rgba(245,158,11,0.1)",
-    distance: "13.5 km",
-    duration: "41 min",
-    speed: "35 km/h",
-    lane: 1,
-    drowsy: 1,
-    accident: 0,
-  },
-
-  {
-    date: daysAgo(18),
-    title: "Ride home after lab",
-    time: "6:10 PM - 7:00 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "17.4 km",
-    duration: "50 min",
-    speed: "39 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
-
-  // ── Older Ride ────────────────────────────────────
-  {
-    date: daysAgo(35),
-    title: "Weekend ride with friends",
-    time: "4:30 PM - 8:00 PM",
-    status: "Safe",
-    statusColor: "#10b981",
-    statusBg: "rgba(16,185,129,0.1)",
-    distance: "70.6 km",
-    duration: "3h 30m",
-    speed: "52 km/h",
-    lane: 0,
-    drowsy: 0,
-    accident: 0,
-  },
-];
-
+const toCard = (r) => {
+  const status = STATUS_STYLE[r.status] ? r.status : "Safe";
+  return {
+    ...r,
+    date: new Date(r.startedAt || Date.now()),
+    title: r.title || "Ride",
+    time: `${clockTime(r.startedAt)} - ${clockTime(r.endedAt || r.startedAt)}`,
+    status,
+    ...STATUS_STYLE[status],
+    distance: `${((r.distanceM || 0) / 1000).toFixed(1)} km`,
+    duration: durationText(r.durationS),
+    speed: `${Math.round(r.avgSpeedKmh || 0)} km/h`,
+    nods: r.nods || 0,
+    harshTurns: r.harshTurns || 0,
+    accident: r.accident === true,
+  };
+};
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -218,13 +83,14 @@ const startOfWeek = (d) => {
 const startOfMonth = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
 
 const getDateLabel = (date) => {
+  const today = new Date();
   if (isSameDay(date, today)) return "Today";
   if (isSameDay(date, daysAgo(1))) return "Yesterday";
   return fmt(date);
 };
 
-const filterRides = (tab) => {
-  const now = today;
+const filterRides = (allRides, tab) => {
+  const now = new Date();
   if (tab === "This week") {
     const weekStart = startOfWeek(now);
     return allRides.filter((r) => r.date >= weekStart);
@@ -282,8 +148,49 @@ const getSummary = (rides) => {
 export default function HistoryPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("All rides");
+  const [rides, setRides] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState(null);
 
-  const filtered = filterRides(activeTab);
+  const refresh = useCallback(async () => {
+    try {
+      const list = await loadRides();
+      setRides(list.map(toCard));
+      setError("");
+    } catch (e) {
+      setError("Could not load your rides. Check your internet and pull down to retry.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  // reload when the screen opens, and right after a ride is saved
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
+  useEffect(() => onRideState((st) => { if (st.lastResult === "saved") refresh(); }), [refresh]);
+
+  const handleDelete = (ride) => {
+    Alert.alert("Delete ride?", `Remove "${ride.title}" from your history?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          setSelected(null);
+          try {
+            await deleteRide(ride.id);
+            setRides((list) => list.filter((r) => r.id !== ride.id));
+          } catch (e) {
+            Alert.alert("Not deleted", "Please check your internet and try again.");
+          }
+        },
+      },
+    ]);
+  };
+
+  const filtered = filterRides(rides, activeTab);
   const grouped = groupRides(filtered);
   const summary = getSummary(filtered);
 
@@ -293,15 +200,7 @@ export default function HistoryPage() {
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View style={styles.headerLeft}>
-           <TouchableOpacity
-  onPress={() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/dashboard");
-    }
-  }}
->
+            <TouchableOpacity onPress={() => router.back()}>
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Ride History</Text>
@@ -362,23 +261,45 @@ export default function HistoryPage() {
         style={styles.listScroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              refresh();
+            }}
+            colors={["#2563eb"]}
+          />
+        }
       >
-        {grouped.length === 0 ? (
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {loading ? (
+          <View style={styles.emptyState}>
+            <ActivityIndicator size="large" color="#2563eb" />
+          </View>
+        ) : grouped.length === 0 ? (
           <View style={styles.emptyState}>
             <Feather name="inbox" size={40} color="#d1d5db" />
             <Text style={styles.emptyText}>No rides found</Text>
+            {rides.length === 0 && (
+              <Text style={styles.emptySubText}>
+                Press Start Ride on the Dashboard, or start voice navigation, and your rides will appear here.
+              </Text>
+            )}
           </View>
         ) : (
           grouped.map((group) => (
             <View key={group.label}>
               <Text style={styles.dayLabel}>{group.label}</Text>
               {group.rides.map((ride, i) => (
-                <RideCard key={i} ride={ride} />
+                <RideCard key={ride.id || i} ride={ride} onDetails={() => setSelected(ride)} />
               ))}
             </View>
           ))
         )}
       </ScrollView>
+
+      <RideDetails ride={selected} onClose={() => setSelected(null)} onDelete={handleDelete} />
 
       <BottomNav active="history" />
     </SafeAreaView>
@@ -387,14 +308,14 @@ export default function HistoryPage() {
 
 // ── RideCard sub-component ────────────────────────────────────────────────────
 
-function RideCard({ ride }) {
+function RideCard({ ride, onDetails }) {
   return (
     <View style={styles.rideCard}>
       {/* Card Header */}
       <View style={styles.rideHeader}>
-        <View style={{ flex: 1 }}>
+        <View style={styles.rideHeaderLeft}>
           <View style={styles.rideTitleRow}>
-            <Feather name="clock" size={16} color="#2563eb" />
+            <Feather name="clock" size={16} color="#2563eb" style={styles.rideTitleIcon} />
             <Text style={styles.rideTitle}>{ride.title}</Text>
           </View>
           <Text style={styles.rideTime}>{ride.time}</Text>
@@ -429,17 +350,19 @@ function RideCard({ ride }) {
       <View style={styles.alertSection}>
         <Text style={styles.alertTitle}>Safety alerts</Text>
         <View style={styles.alertRow}>
-          <View style={styles.alertRed}>
-            <MaterialCommunityIcons name="radar" size={14} color="#dc2626" />
-            <Text style={styles.redText}>{ride.lane} lane</Text>
-          </View>
           <View style={styles.alertYellow}>
-            <Feather name="smile" size={14} color="#d97706" />
-            <Text style={styles.yellowText}>{ride.drowsy} drowsy</Text>
+            <Feather name="eye-off" size={14} color="#d97706" />
+            <Text style={styles.yellowText}>{ride.nods} nods</Text>
           </View>
           <View style={styles.alertBlue}>
-            <Feather name="shield" size={14} color="#2563eb" />
-            <Text style={styles.blueText}>{ride.accident} impact</Text>
+            <MaterialCommunityIcons name="radar" size={14} color="#2563eb" />
+            <Text style={styles.blueText}>{ride.harshTurns} harsh turns</Text>
+          </View>
+          <View style={ride.accident ? styles.alertRed : styles.alertGreen}>
+            <Feather name="shield" size={14} color={ride.accident ? "#dc2626" : "#059669"} />
+            <Text style={ride.accident ? styles.redText : styles.greenText}>
+              {ride.accident ? "Accident" : "No accident"}
+            </Text>
           </View>
         </View>
       </View>
@@ -447,17 +370,80 @@ function RideCard({ ride }) {
       {/* Details Button */}
       <TouchableOpacity
         style={styles.detailsButton}
-        onPress={() =>
-          Alert.alert(
-            "Ride Details",
-            `Viewing detailed stats for ${ride.title}`,
-          )
-        }
+        onPress={onDetails}
       >
         <Text style={styles.detailsText}>View details</Text>
         <Ionicons name="chevron-forward" size={16} color="#2563eb" />
       </TouchableOpacity>
     </View>
+  );
+}
+
+// ── RideDetails: everything saved for one ride ─────────────────────────────────
+
+function DetailRow({ icon, label, value, warn }) {
+  return (
+    <View style={styles.detailRow}>
+      <Feather name={icon} size={16} color={warn ? "#dc2626" : "#6b7280"} />
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={[styles.detailValue, warn && { color: "#dc2626" }]}>{value}</Text>
+    </View>
+  );
+}
+
+function RideDetails({ ride, onClose, onDelete }) {
+  if (!ride) return null;
+  const day = ride.date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  return (
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalSheet}>
+          <View style={styles.modalHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modalTitle}>{ride.title}</Text>
+              <Text style={styles.rideTime}>{day}</Text>
+            </View>
+            <TouchableOpacity onPress={onClose}>
+              <Ionicons name="close" size={24} color="#6b7280" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <RouteMini points={ride.route} accidentAt={ride.accidentAt} />
+            <Text style={styles.legend}>Green = start · Red = end{ride.accidentAt ? " · Red ring = accident" : ""}</Text>
+
+            <Text style={styles.detailSection}>Trip</Text>
+            <DetailRow icon="play-circle" label="Started" value={`${clockTime(ride.startedAt)}${ride.startPlace ? ` · ${ride.startPlace}` : ""}`} />
+            <DetailRow icon="stop-circle" label="Ended" value={`${clockTime(ride.endedAt || ride.startedAt)}${ride.endPlace ? ` · ${ride.endPlace}` : ""}`} />
+            {ride.destination ? <DetailRow icon="navigation" label="Navigated to" value={ride.destination} /> : null}
+            <DetailRow icon="clock" label="Total ride time" value={ride.duration} />
+            <DetailRow icon="map-pin" label="Distance" value={ride.distance} />
+            <DetailRow icon="activity" label="Average speed" value={ride.speed} />
+            <DetailRow icon="zap" label="Top speed" value={`${Math.round(ride.maxSpeedKmh || 0)} km/h`} />
+
+            <Text style={styles.detailSection}>Safety</Text>
+            <DetailRow icon="eye-off" label="Head nods" value={`${ride.nods}`} warn={ride.nods >= 3} />
+            <DetailRow icon="moon" label="Drowsiness alerts" value={`${ride.drowsyAlerts || 0}`} warn={(ride.drowsyAlerts || 0) > 0} />
+            <DetailRow icon="corner-up-right" label="Harsh turns" value={`${ride.harshTurns}`} warn={ride.harshTurns > 0} />
+            <DetailRow
+              icon="alert-triangle"
+              label="Accident detected"
+              value={ride.accident
+                ? `Yes${ride.maxImpactG ? ` · ${ride.maxImpactG} g` : ""}${ride.accidentAt && ride.accidentAt.time ? ` · ${clockTime(ride.accidentAt.time)}` : ""}${ride.accidentAt && ride.accidentAt.simulated ? " (test)" : ""}`
+                : "No"}
+              warn={ride.accident}
+            />
+            <DetailRow icon="shield" label="Overall" value={ride.status} warn={ride.status === "Alert"} />
+            <DetailRow icon="wifi" label="Helmet connected" value={ride.helmetConnected ? "Yes" : "No"} />
+
+            <TouchableOpacity style={styles.deleteRideButton} onPress={() => onDelete(ride)}>
+              <Feather name="trash-2" size={16} color="#ef4444" />
+              <Text style={styles.deleteRideText}>Delete ride</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -519,6 +505,8 @@ const styles = StyleSheet.create({
 
   emptyState: { alignItems: "center", marginTop: 60, gap: 12 },
   emptyText: { color: "#9ca3af", fontSize: 15, fontWeight: "600" },
+  emptySubText: { color: "#9ca3af", fontSize: 13, textAlign: "center", paddingHorizontal: 30 },
+  errorText: { color: "#b91c1c", fontSize: 13, fontWeight: "600", marginBottom: 12 },
 
   dayLabel: {
     fontSize: 13,
@@ -537,17 +525,34 @@ const styles = StyleSheet.create({
   rideHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 10,
     marginBottom: 16,
   },
+  rideHeaderLeft: { flex: 1, minWidth: 0 },
   rideTitleRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
     marginBottom: 4,
   },
-  rideTitle: { fontSize: 16, fontWeight: "700", color: "#111827" },
+  rideTitleIcon: { marginTop: 3 },
+  rideTitle: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#111827",
+    lineHeight: 22,
+  },
   rideTime: { color: "#6b7280", fontSize: 13 },
-  statusBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    flexShrink: 0,
+    alignSelf: "flex-start",
+  },
   statusText: { fontSize: 12, fontWeight: "700" },
 
   statsBox: {
@@ -569,7 +574,7 @@ const styles = StyleSheet.create({
 
   alertSection: { marginBottom: 16 },
   alertTitle: { fontSize: 12, color: "#6b7280", marginBottom: 10 },
-  alertRow: { flexDirection: "row", gap: 8 },
+  alertRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 
   alertRed: {
     flexDirection: "row",
@@ -604,6 +609,18 @@ const styles = StyleSheet.create({
     borderColor: "#bfdbfe",
     borderRadius: 8,
   },
+  alertGreen: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: "#ecfdf5",
+    borderWidth: 1,
+    borderColor: "#a7f3d0",
+    borderRadius: 8,
+  },
+  greenText: { color: "#065f46", fontWeight: "700", fontSize: 12 },
   redText: { color: "#991b1b", fontWeight: "700", fontSize: 12 },
   yellowText: { color: "#92400e", fontWeight: "700", fontSize: 12 },
   blueText: { color: "#1e40af", fontWeight: "700", fontSize: 12 },
@@ -621,4 +638,47 @@ const styles = StyleSheet.create({
   },
   detailsText: { color: "#2563eb", fontWeight: "700", fontSize: 14 },
 
+  // Ride details sheet
+  modalOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
+  modalSheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    paddingBottom: 30,
+    maxHeight: "90%",
+  },
+  modalHeader: { flexDirection: "row", alignItems: "flex-start", marginBottom: 14, gap: 10 },
+  modalTitle: { fontSize: 19, fontWeight: "700", color: "#111827", marginBottom: 2 },
+  legend: { fontSize: 11, color: "#6b7280", marginTop: 6 },
+  detailSection: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#6b7280",
+    textTransform: "uppercase",
+    marginTop: 18,
+    marginBottom: 4,
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f3f4f6",
+  },
+  detailLabel: { flex: 1, fontSize: 14, color: "#374151" },
+  detailValue: { fontSize: 14, fontWeight: "700", color: "#111827", maxWidth: "60%", textAlign: "right" },
+  deleteRideButton: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 20,
+    paddingVertical: 13,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#fecaca",
+  },
+  deleteRideText: { color: "#ef4444", fontWeight: "700", fontSize: 14 },
 });

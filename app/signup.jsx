@@ -10,12 +10,16 @@ import {
   ToastAndroid,
   Platform,
   Alert,
+  ActivityIndicator,
+  Keyboard,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useRouter } from "expo-router";
 
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { signUp, authErrorText } from "../auth/authService";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -31,6 +35,33 @@ export default function SignupPage() {
 
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSignup = async () => {
+    setError("");
+    if (!name.trim()) return setError("Please enter your full name.");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Please enter a valid email address.");
+    if (password.length < 6) return setError("Password must be at least 6 characters.");
+    if (password !== confirmPassword) return setError("The two passwords don't match.");
+
+    Keyboard.dismiss();
+    setBusy(true);
+    try {
+      await signUp({ name, email, phone, password });
+      if (Platform.OS === "android") {
+        ToastAndroid.show("Account created successfully!", ToastAndroid.SHORT);
+      } else {
+        Alert.alert("Success", "Account created successfully!");
+      }
+      router.replace("/dashboard");
+    } catch (e) {
+      setError(authErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
@@ -42,14 +73,9 @@ export default function SignupPage() {
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
-  onPress={() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/dashboard");
-    }
-  }}
->
+            style={styles.backButton}
+            onPress={() => router.back()}
+          >
             <Ionicons name="arrow-back" size={22} color="#111827" />
           </TouchableOpacity>
         </View>
@@ -58,7 +84,7 @@ export default function SignupPage() {
         <View style={styles.heroSection}>
           <View style={styles.logoContainer}>
             <MaterialCommunityIcons
-              name="motorbike"
+              name="racing-helmet"
               size={56}
               color="#fff"
             />
@@ -102,6 +128,7 @@ export default function SignupPage() {
                 placeholderTextColor="#9ca3af"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoCorrect={false}
                 style={styles.input}
                 value={email}
                 onChangeText={setEmail}
@@ -181,26 +208,25 @@ export default function SignupPage() {
             </View>
           </View>
 
+          {error ? (
+            <View style={styles.errorBox}>
+              <Feather name="alert-circle" size={16} color="#b91c1c" />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
           {/* Signup Button */}
 
           <TouchableOpacity
-            style={styles.signupButton}
-            onPress={() => {
-              if (Platform.OS === "android") {
-                ToastAndroid.show(
-                  "Account created successfully!",
-                  ToastAndroid.SHORT,
-                );
-              } else {
-                Alert.alert("Success", "Account created successfully!");
-              }
-
-              setTimeout(() => {
-                router.replace("/dashboard");
-              }, 1000);
-            }}
+            style={[styles.signupButton, busy && { opacity: 0.7 }]}
+            onPress={handleSignup}
+            disabled={busy}
           >
-            <Text style={styles.signupButtonText}>Create Account</Text>
+            {busy ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.signupButtonText}>Create Account</Text>
+            )}
           </TouchableOpacity>
           {/* Login Link */}
           <View style={styles.loginContainer}>
@@ -216,7 +242,7 @@ export default function SignupPage() {
             <Ionicons name="shield-checkmark" size={20} color="#2563eb" />
 
             <Text style={styles.infoText}>
-              Your data is protected with secure encryption.
+              Your profile, contacts and rides are saved to your account.
             </Text>
           </View>
         </View>
@@ -306,6 +332,25 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: "#111827",
+  },
+
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#fef2f2",
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 4,
+  },
+
+  errorText: {
+    flex: 1,
+    color: "#b91c1c",
+    fontSize: 13,
+    fontWeight: "600",
   },
 
   signupButton: {

@@ -1,7 +1,8 @@
 // app/contacts.jsx
 // Emergency contacts with:
 // - Pick from phone book (expo-contacts)
-// - Persistent storage (AsyncStorage)
+// - Saved to the rider's account online (Firebase users/{uid}/contacts),
+//   with a copy on the phone (AsyncStorage) so SOS works offline
 // - SMS sent automatically on accident detection
 
 import React, { useState, useEffect } from "react";
@@ -17,16 +18,17 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
-
 import { useRouter } from "expo-router";
-import * as Contacts from 'expo-contacts/legacy';
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Contacts from "expo-contacts/legacy";
+import {
+  loadContacts as loadStoredContacts,
+  saveContacts as saveStoredContacts,
+} from "../auth/contactsStore";
 
-import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
 import BottomNav from "../components/BottomNav";
-
-const STORAGE_KEY = "motosafe_emergency_contacts";
 
 const RELATION_OPTIONS = [
   "Brother",
@@ -88,10 +90,7 @@ export default function ContactsPage() {
 
   const loadContacts = async () => {
     try {
-      const saved = await AsyncStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        setContacts(JSON.parse(saved));
-      }
+      setContacts(await loadStoredContacts());
     } catch (e) {
       console.error("Load contacts error:", e);
     } finally {
@@ -100,11 +99,15 @@ export default function ContactsPage() {
   };
 
   const saveContacts = async (updated) => {
+    setContacts(updated);
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-      setContacts(updated);
+      await saveStoredContacts(updated);
     } catch (e) {
       console.error("Save contacts error:", e);
+      Alert.alert(
+        "Saved on this phone only",
+        "The change could not be saved to your account (no internet?). It will still be used for SOS on this phone.",
+      );
     }
   };
 
@@ -125,8 +128,9 @@ export default function ContactsPage() {
 
       // Get all contacts
       const { data } = await Contacts.getContactsAsync({
-  fields: [Contacts.Fields.PhoneNumbers],
-});
+        fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
+      });
+
       if (data.length === 0) {
         Alert.alert("No contacts", "No contacts found on your device.");
         return;
@@ -210,12 +214,12 @@ export default function ContactsPage() {
     const updated = contacts.map((c) =>
       c.id === editingContact.id
         ? {
-          ...c,
-          name: editName.trim(),
-          phone: editPhone.trim(),
-          relation: editRelation,
-          initials: getInitials(editName.trim()),
-        }
+            ...c,
+            name: editName.trim(),
+            phone: editPhone.trim(),
+            relation: editRelation,
+            initials: getInitials(editName.trim()),
+          }
         : c,
     );
     saveContacts(updated);
@@ -257,11 +261,11 @@ export default function ContactsPage() {
   // ── Filter ────────────────────────────────────────────────
   const filtered = searchQuery.trim()
     ? contacts.filter(
-      (c) =>
-        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        c.phone.includes(searchQuery) ||
-        c.relation.toLowerCase().includes(searchQuery.toLowerCase()),
-    )
+        (c) =>
+          c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          c.phone.includes(searchQuery) ||
+          c.relation.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
     : contacts;
 
   // ── Relation picker ───────────────────────────────────────
@@ -304,8 +308,8 @@ export default function ContactsPage() {
   // ── Filtered picker contacts ──────────────────────────────
   const filteredPicker = pickerSearch.trim()
     ? pickerContacts.filter((c) =>
-      c.name?.toLowerCase().includes(pickerSearch.toLowerCase()),
-    )
+        c.name?.toLowerCase().includes(pickerSearch.toLowerCase()),
+      )
     : pickerContacts;
 
   return (
@@ -379,15 +383,7 @@ export default function ContactsPage() {
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View style={styles.headerLeft}>
-           <TouchableOpacity
-  onPress={() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/dashboard");
-    }
-  }}
->
+            <TouchableOpacity onPress={() => router.back()}>
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Emergency Contacts</Text>
@@ -926,8 +922,7 @@ const styles = StyleSheet.create({
   pickerName: { fontSize: 15, fontWeight: "600", color: "#111827" },
   pickerPhone: { fontSize: 13, color: "#6b7280", marginTop: 2 },
 
-  // Bottom nav
-// Modals
+  // Modals
   modalOverlay: {
     flex: 1,
     justifyContent: "flex-end",

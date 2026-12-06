@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -6,23 +6,75 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
+  Alert,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather, MaterialCommunityIcons, Ionicons } from "@expo/vector-icons";
+import { logIn, resetPassword, authErrorText, useAuthUser } from "../auth/authService";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { user, ready } = useAuthUser();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // Already logged in (the app remembers the rider) → straight to the dashboard
+  useEffect(() => {
+    if (ready && user) router.replace("/dashboard");
+  }, [ready, user]);
+
+  const handleLogin = async () => {
+    setError("");
+    if (!email.trim() || !password) {
+      setError("Please enter your email and password.");
+      return;
+    }
+    Keyboard.dismiss();
+    setBusy(true);
+    try {
+      await logIn(email, password);
+      router.replace("/dashboard");
+    } catch (e) {
+      setError(authErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgot = async () => {
+    if (!email.trim()) {
+      setError("Type your email above, then tap \"Forgot password?\" again.");
+      return;
+    }
+    try {
+      await resetPassword(email);
+      Alert.alert("Check your email", `We sent a password reset link to ${email.trim()}.`);
+    } catch (e) {
+      setError(authErrorText(e));
+    }
+  };
+
+  if (!ready || user) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
+        <ActivityIndicator size="large" color="#2563eb" />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.scrollContainer}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Logo Section */}
         <View style={styles.logoSection}>
@@ -41,12 +93,7 @@ export default function LoginScreen() {
             <Text style={styles.label}>Email</Text>
 
             <View style={styles.inputWrapper}>
-              <Feather
-                name="mail"
-                size={18}
-                color="#9ca3af"
-                style={styles.inputIcon}
-              />
+              <Feather name="mail" size={18} color="#9ca3af" style={styles.inputIcon} />
 
               <TextInput
                 placeholder="rider@example.com"
@@ -54,6 +101,9 @@ export default function LoginScreen() {
                 style={styles.input}
                 value={email}
                 onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
               />
             </View>
           </View>
@@ -63,12 +113,7 @@ export default function LoginScreen() {
             <Text style={styles.label}>Password</Text>
 
             <View style={styles.inputWrapper}>
-              <Feather
-                name="lock"
-                size={18}
-                color="#9ca3af"
-                style={styles.inputIcon}
-              />
+              <Feather name="lock" size={18} color="#9ca3af" style={styles.inputIcon} />
 
               <TextInput
                 placeholder="••••••••"
@@ -77,6 +122,7 @@ export default function LoginScreen() {
                 style={styles.input}
                 value={password}
                 onChangeText={setPassword}
+                onSubmitEditing={handleLogin}
               />
 
               <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
@@ -90,16 +136,28 @@ export default function LoginScreen() {
           </View>
 
           {/* Forgot Password */}
-          <TouchableOpacity style={styles.forgotContainer}>
+          <TouchableOpacity style={styles.forgotContainer} onPress={handleForgot}>
             <Text style={styles.forgotText}>Forgot password?</Text>
           </TouchableOpacity>
 
+          {error ? (
+            <View style={styles.errorBox}>
+              <Feather name="alert-circle" size={16} color="#b91c1c" />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
           {/* Login Button */}
           <TouchableOpacity
-            style={styles.loginButton}
-           onPress={() => router.replace("/dashboard")}
+            style={[styles.loginButton, busy && { opacity: 0.7 }]}
+            onPress={handleLogin}
+            disabled={busy}
           >
-            <Text style={styles.loginButtonText}>Login</Text>
+            {busy ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.loginButtonText}>Login</Text>
+            )}
           </TouchableOpacity>
 
           {/* Divider */}
@@ -123,7 +181,7 @@ export default function LoginScreen() {
             <Feather name="shield" size={18} color="#2563eb" />
 
             <Text style={styles.badgeText}>
-              Your ride data is encrypted and secure
+              Your ride data is private to your account
             </Text>
           </View>
         </View>
@@ -212,11 +270,30 @@ const styles = StyleSheet.create({
 
   forgotContainer: {
     alignItems: "flex-end",
-    marginBottom: 28,
+    marginBottom: 20,
   },
 
   forgotText: {
     color: "#2563eb",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#fef2f2",
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+
+  errorText: {
+    flex: 1,
+    color: "#b91c1c",
     fontSize: 13,
     fontWeight: "600",
   },

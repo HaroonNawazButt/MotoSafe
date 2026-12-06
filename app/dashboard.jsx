@@ -61,6 +61,11 @@ import {
 } from "../services/helmet/helmetProtocol";
 
 import BottomNav from "../components/BottomNav";
+
+// ── Rider account + ride history (NEW) ────────────────────────
+// Start/Stop below also records the ride (route, nods, accident…) and saves it to History.
+import { startRide, endRide, onRideState } from "../rides/rideTracker";
+import { getProfile, currentUser } from "../auth/authService";
 console.log(
   "[MotoSafe NATIVE] NativeSMS available:",
   !!NativeModules.NativeSMS
@@ -124,6 +129,16 @@ export default function Dashboard() {
   const router = useRouter();
 
   const [sosVisible, setSosVisible] = useState(false);
+
+  // Rider's first name for the greeting (from the account) — NEW
+  const [riderName, setRiderName] = useState(
+    ((currentUser() && currentUser().displayName) || "").split(" ")[0],
+  );
+  useEffect(() => {
+    getProfile()
+      .then((p) => p && p.name && setRiderName(p.name.split(" ")[0]))
+      .catch(() => {});
+  }, []);
   const [helmetConnected, setHelmetConnected] = useState(false);
   const [helmetBattery, setHelmetBattery] = useState(null);
   const [helmetServiceStatus, setHelmetServiceStatus] = useState(getHelmetStatus());
@@ -681,6 +696,46 @@ export default function Dashboard() {
       }
     };
   }, [rideActive]);
+  // ── Ride history sync (NEW) ────────────────────────────────
+  // A ride can also start/stop by itself (voice navigation, or the app reopened mid-ride).
+  // Keep this screen's Start/Stop state in step with the ride recorder.
+  const rideActiveRef = useRef(false);
+  useEffect(() => {
+    rideActiveRef.current = rideActive;
+  }, [rideActive]);
+
+  useEffect(
+    () =>
+      onRideState((st) => {
+        if (st.active && !rideActiveRef.current) {
+          rideActiveRef.current = true;
+          setRideSeconds(Math.max(0, st.elapsedS || 0));
+          setRideDistanceKm(0);
+          setCurrentSpeedKmh(0);
+          previousRideLocationRef.current = null;
+          setRideActive(true);
+        } else if (!st.active && rideActiveRef.current) {
+          rideActiveRef.current = false;
+          setRideActive(false);
+          setCurrentSpeedKmh(0);
+          previousRideLocationRef.current = null;
+        }
+      }),
+    [],
+  );
+
+  const saveRideToHistory = async () => {
+    const result = await endRide();
+    if (result.saved) {
+      Alert.alert(
+        "Ride saved",
+        `${(result.ride.distanceM / 1000).toFixed(1)} km in ${Math.max(1, Math.round(result.ride.durationS / 60))} min. See it in History.`,
+      );
+    } else if (result.reason && !/No ride in progress/.test(result.reason)) {
+      Alert.alert("Ride not saved", result.reason);
+    }
+  };
+
   const distanceKm = rideDistanceKm.toFixed(2);
 
   const averageSpeedKmh =
@@ -765,7 +820,7 @@ export default function Dashboard() {
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <View>
-              <Text style={styles.greeting}>{getGreeting()}, 👋</Text>
+              <Text style={styles.greeting}>{getGreeting()}{riderName ? `, ${riderName}` : ""} 👋</Text>
               <Text style={styles.headerTitle}>Moto Safe Dashboard</Text>
             </View>
             <TouchableOpacity
@@ -862,6 +917,7 @@ export default function Dashboard() {
                   setRideActive(false);
                   setCurrentSpeedKmh(0);
                   previousRideLocationRef.current = null;
+                  saveRideToHistory(); // NEW: save it to History
                 } else {
                   // Start a completely new ride.
                   setRideSeconds(0);
@@ -869,6 +925,10 @@ export default function Dashboard() {
                   setCurrentSpeedKmh(0);
                   previousRideLocationRef.current = null;
                   setRideActive(true);
+                  // NEW: also record it for History (needs a logged-in rider)
+                  startRide({ source: "button" }).then((r) => {
+                    if (!r.ok) console.log("[MotoSafe Ride] Not recorded:", r.error);
+                  });
                 }
               }}
             >

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -7,15 +7,13 @@ import {
   TouchableOpacity,
   Alert,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import {
-  Feather,
-  Ionicons,
-  MaterialCommunityIcons,
-} from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
+import BottomNav from "../components/BottomNav";
 
-// ── Child modals (place these in components/settings/) ──
+// ── Child modals ──
 import ProfileEditModal from "./settings-components/ProfileEditModal";
 import SecurityModal from "./settings-components/SecurityModal";
 import HelmetDeviceModal from "./settings-components/HelmetDeviceModal";
@@ -24,15 +22,47 @@ import NotificationSettingsModal from "./settings-components/NotificationSetting
 import LanguageModal from "./settings-components/LanguageModal";
 import PrivacyModal from "./settings-components/PrivacyModal";
 import HelpSupportModal from "./settings-components/HelpSupportModal";
+import { getProfile, saveProfile, logOut, currentUser } from "../auth/authService";
 
 export default function SettingsPage() {
   const router = useRouter();
 
-  // ── Profile state (updated by ProfileEditModal) ──
+  // ── Profile state: the logged-in rider's account (updated by ProfileEditModal) ──
+  const u = currentUser();
   const [profile, setProfile] = useState({
-    name: "Haroon Nawaz",
-    email: "haroonnawaz12345@gmail.com",
+    name: (u && u.displayName) || "Rider",
+    email: (u && u.email) || "",
+    phone: "",
   });
+
+  useEffect(() => {
+    getProfile()
+      .then((p) => p && setProfile(p))
+      .catch((e) => console.log("Load profile error:", e.message));
+  }, []);
+
+  const handleProfileSave = async (data) => {
+    // show the change straight away, then save it to the account
+    setProfile((prev) => ({ ...prev, name: data.name ?? prev.name, phone: data.phone ?? prev.phone }));
+    try {
+      const saved = await saveProfile({ name: data.name, phone: data.phone });
+      if (saved) setProfile(saved);
+      if (data.email && data.email.trim().toLowerCase() !== (profile.email || "").toLowerCase()) {
+        Alert.alert("Email not changed", "Your login email stays the same. Name and phone were saved.");
+      }
+    } catch (e) {
+      Alert.alert("Not saved", "Could not save your profile. Please check your internet.");
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logOut();
+    } catch (e) {
+      console.log("Logout error:", e.message);
+    }
+    router.replace("/");
+  };
 
   // ── Language label (updated by LanguageModal) ──
   const [languageLabel, setLanguageLabel] = useState("English (US)");
@@ -56,7 +86,7 @@ export default function SettingsPage() {
     setModals((prev) => ({ ...prev, [key]: false }));
 
   // ── Avatar initials helper ──
-  const initials = profile.name
+  const initials = (profile.name || "R")
     .split(" ")
     .map((w) => w[0])
     .join("")
@@ -154,15 +184,7 @@ export default function SettingsPage() {
         {/* ── Header ── */}
         <View style={styles.header}>
           <View style={styles.headerTop}>
-            <TouchableOpacity
-  onPress={() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/dashboard");
-    }
-  }}
->
+            <TouchableOpacity onPress={() => router.back()}>
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>Settings</Text>
@@ -227,7 +249,7 @@ export default function SettingsPage() {
                   {
                     text: "Logout",
                     style: "destructive",
-                    onPress: () => router.replace("/"),
+                    onPress: handleLogout,
                   },
                 ]
               )
@@ -239,13 +261,14 @@ export default function SettingsPage() {
         </View>
       </ScrollView>
 
-
+      <BottomNav />
 
       {/* ════════════ Modals ════════════ */}
       <ProfileEditModal
         visible={modals.profile}
         onClose={() => closeModal("profile")}
-        onSave={(data) => setProfile({ name: data.name, email: data.email })}
+        profile={profile}
+        onSave={handleProfileSave}
       />
 
       <SecurityModal
