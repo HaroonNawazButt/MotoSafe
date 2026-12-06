@@ -11,6 +11,9 @@
 //                                                           plans the route and the helmet fetches each prompt (navVoice.js)
 //       "call my emergency contact" / "ammi ko call karo" → calls the primary emergency contact
 //       "send my location" / "madad"                      → SMS with a map link to the contacts
+//       "start ride" / "ride shuru karo"                  → the server asks "Where do you want to go?":
+//                                                           a place → navigation (+ ride), "just start" → ride only
+//       "stop ride" / "ride band karo"                    → ride saved to History + navigation stopped
 //  3. Screens can listen with onHelmetConversation(fn) (the Voice screen shows the exchange).
 //
 // Nothing here changes how the Voice screen itself talks to the server.
@@ -22,6 +25,7 @@ import * as SMS from "expo-sms";
 import { getServer, HELMET_DEVICE_ID } from "./voiceApi";
 import { useLiveContext } from "./liveContext";
 import { startNavigation, beginStreaming, endStreaming, resumeIfRunning, sayOnPhone, getNavFix, isNavigating } from "./navVoice";
+import { startRide, endRide } from "../rides/rideTracker";
 
 const CONTACTS_KEY = "motosafe_emergency_contacts";   // same key contacts.jsx / EmergencySOSModal use
 const CONTEXT_EVERY_MS = 30000;
@@ -137,6 +141,16 @@ export function useHelmetBridge({ onNavigate, onStopNavigation } = {}) {
       case "stop_navigation":
         endStreaming();                                // the server already stopped it and said so
         if (h.onStopNavigation) h.onStopNavigation();
+        break;
+      case "start_ride":                               // "start ride" → "just start" (or no answer): ride without navigation
+        startRide({ source: "voice" })
+          .then((r) => { if (!r.ok) console.log("[helmetBridge] ride not started:", r.error); });
+        break;
+      case "stop_ride":                                // the server already stopped the navigation
+        endStreaming();
+        if (h.onStopNavigation) h.onStopNavigation();
+        endRide()
+          .then((r) => console.log("[helmetBridge] ride stopped:", r.saved ? "saved" : r.reason));
         break;
       case "call_emergency":
         if (primary?.phone) Linking.openURL(`tel:${String(primary.phone).replace(/[^\d+]/g, "")}`).catch(() => {});
