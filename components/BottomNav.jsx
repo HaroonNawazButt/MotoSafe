@@ -1,18 +1,51 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { ref, onValue } from "firebase/database";
+import { db, authReady } from "../config/firebaseConfig";
 
 const TABS = [
   { key: "dashboard", label: "Dashboard", route: "/dashboard", icon: "view-dashboard", library: "mci" },
   { key: "assistant", label: "Assistant", route: "/voice-assistant", icon: "mic", library: "feather" },
   { key: "navigation", label: "Navigation", route: "/navigation-page", icon: "navigate", library: "ion" },
+  { key: "lane", label: "Lane", route: "/lane-change", icon: "road-variant", library: "mci" },
   { key: "history", label: "History", route: "/history", icon: "activity", library: "feather" },
   { key: "contacts", label: "Contacts", route: "/contacts", icon: "users", library: "feather" },
 ];
 
+// Live lane status so the Lane tab can show a badge from any screen.
+function useLaneStatus() {
+  const [lane, setLane] = useState("normal");
+  useEffect(() => {
+    let off = () => { };
+    let cancelled = false;
+    authReady
+      .then(() => {
+        if (cancelled) return;
+        off = onValue(ref(db, "helmet/lane"), (snap) => {
+          const v = snap.val();
+          const raw = typeof v === "object" && v !== null ? v.status ?? v.value : v;
+          setLane(String(raw ?? "normal").trim().toLowerCase().replace(/[\s-]+/g, "_"));
+        });
+      })
+      .catch(() => { });
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, []);
+  return lane;
+}
+
 export default function BottomNav({ active }) {
   const router = useRouter();
+  const lane = useLaneStatus();
+  const badge =
+    lane === "sharp_left" || lane === "sharp_right" ? "#ef4444"
+      : lane === "left" || lane === "right" ? "#f59e0b"
+        : lane === "head_turn_left" || lane === "head_turn_right" ? "#2563eb"
+          : null;
 
   return (
     <View style={styles.bottomNav}>
@@ -40,7 +73,10 @@ export default function BottomNav({ active }) {
               if (!selected) router.replace(tab.route);
             }}
           >
-            {icon}
+            <View>
+              {icon}
+              {tab.key === "lane" && badge && <View style={[styles.badge, { backgroundColor: badge }]} />}
+            </View>
             <Text style={selected ? styles.activeNavText : styles.navText} numberOfLines={1}>
               {tab.label}
             </Text>
@@ -74,6 +110,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingTop: 3,
+  },
+  badge: {
+    position: "absolute",
+    top: -2,
+    right: -5,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: "#fff",
   },
   activeNavText: {
     color: "#2563eb",
